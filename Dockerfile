@@ -70,6 +70,7 @@ COPY --from=build /usr/src/app/native/kernels ./native/kernels
 COPY --from=build /usr/src/app/models ./models
 COPY --from=build /usr/src/app/dist ./dist
 COPY --from=build /usr/src/app/server ./server
+RUN rm -rf server/test
 COPY --from=build /usr/src/app/clientserver.js ./
 # `docker run --rm omnifilter npm run devices` lists the OpenCL devices, and
 # `docker run --rm omnifilter npm run check-device` runs every filter on one.

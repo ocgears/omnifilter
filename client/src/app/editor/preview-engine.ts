@@ -55,6 +55,10 @@ export const PREVIEW_SIZE = 1024;
 // thumbnails both start from it, so a 12-megapixel photo is decoded once.
 let lastPreview: { source: string; photo: Promise<PreviewPhoto> } | null = null;
 
+export function clearPreviewCache(): void {
+  lastPreview = null;
+}
+
 export function previewPhoto(dataUrl: string): Promise<PreviewPhoto> {
   if (lastPreview?.source !== dataUrl) {
     const photo = decodePhoto(dataUrl, PREVIEW_SIZE);

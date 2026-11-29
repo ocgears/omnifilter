@@ -54,7 +54,13 @@ import {
   zoomFractal,
 } from './fractal-nav';
 import { EditHistory, StackState } from './history';
-import { PreviewEngine, previewPhoto, smallerPhoto, stackLayers } from './preview-engine';
+import {
+  PreviewEngine,
+  clearPreviewCache,
+  previewPhoto,
+  smallerPhoto,
+  stackLayers,
+} from './preview-engine';
 import {
   filterLabel,
   findFilter,
@@ -230,20 +236,51 @@ export class Editor {
   // that arrives late doesn't replace them.
   private touched = false;
   private draftTimer: ReturnType<typeof setTimeout> | undefined;
+  private hadSession = this.signedIn();
+  private lastToken = this.auth.token();
 
   constructor() {
     this.loadSettings();
-    const wasSignedIn = this.signedIn();
     this.destroyRef.onDestroy(() => {
       this.deviceTransform.cancel();
       this.discardMade();
       // An edit not saved yet is saved on the way to another page, unless
       // that's because of signing out, which forgets the draft.
-      if (wasSignedIn && !this.signedIn()) clearTimeout(this.draftTimer);
+      if (this.hadSession && !this.signedIn()) clearTimeout(this.draftTimer);
       else this.flushDraft();
     });
     this.loadFilters();
     this.loadPhotos();
+    // Keep the gallery and draft state in sync when another tab signs in or out.
+    effect(() => {
+      const token = this.auth.token();
+      if (token === this.lastToken) return;
+      const wasSignedIn = !!this.lastToken;
+      this.lastToken = token;
+      if (wasSignedIn && !token) {
+        clearTimeout(this.draftTimer);
+        this.draftTimer = undefined;
+        this.deviceTransform.cancel();
+        this.discardMade();
+        this.source.set(null);
+        this.sourceName.set('');
+        clearPreviewCache();
+        this.photos.set([]);
+        this.waitingPhotos.set([]);
+        this.unloaded.set(0);
+        this.latestId.set(null);
+        if (this.settings()?.guests === 'off') {
+          this.router.navigateByUrl('/signin');
+        } else {
+          untracked(() => void this.loadPhotos());
+        }
+        return;
+      }
+      if (token) this.hadSession = true;
+      this.unloaded.set(0);
+      this.latestId.set(null);
+      untracked(() => void this.loadPhotos());
+    });
     // A photo shared from another app comes after the draft, so it replaces
     // the draft's photo but keeps its filters.
     this.restoreDraft().finally(() => this.useSharedPhoto());
@@ -519,6 +556,7 @@ export class Editor {
     if (this.draftTimer === undefined) return;
     clearTimeout(this.draftTimer);
     this.draftTimer = undefined;
+    if (this.hadSession && !this.signedIn()) return;
     this.drafts.saveStack({ steps: this.history.steps(), index: this.history.index() });
   }
 
@@ -697,6 +735,7 @@ export class Editor {
   clearPhoto(): void {
     this.source.set(null);
     this.sourceName.set('');
+    clearPreviewCache();
     this.savePhotoDraft();
     refocus(this.injector, ['#file']);
   }
@@ -1004,12 +1043,12 @@ export class Editor {
       const kept = signedIn
         ? await this.api.import(photo, file)
         : await this.guestStore.add({
-          ...photo,
-          file,
-          mime: file.type,
-          width: made.width,
-          height: made.height,
-        });
+            ...photo,
+            file,
+            mime: file.type,
+            width: made.width,
+            height: made.height,
+          });
       // The gallery's Save and Share need not fetch it again.
       if (signedIn) this.api.remember(kept._id, file);
       this.photos.update((photos) => [kept, ...photos]);

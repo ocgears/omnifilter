@@ -22,9 +22,8 @@ const KERNEL_DIR = path.join(__dirname, '..', '..', 'native', 'kernels');
 // which uses OpenCL when the OpenCL addon/device is present and otherwise
 // falls back to WebGPU when Dawn is installed and supported on this system).
 const BACKEND = system.selectBackend(process.env, {
-  hasOpenCL: (probeDevices) => {
+  hasOpenCL: () => {
     if (native.loaded === false) return false;
-    if (!probeDevices) return true;
     try {
       return native.devices().length > 0;
     } catch (e) {
@@ -195,7 +194,7 @@ function runOnDevice(rgba, width, height, plan) {
     }
     if (!device) ensureInit();
     return withTimeout(webgpu ?
-      webgpu.filter(rgba, width, height, plan, DEVICE_SETTING) :
+      webgpu.filter(rgba, width, height, plan) :
       native.filter(rgba, width, height, plan));
   }).catch((e) => {
     if (!webgpu && DEVICE_LOST.test(e.message)) {

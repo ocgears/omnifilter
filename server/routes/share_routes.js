@@ -73,10 +73,12 @@ router.delete('/content/:id/share', jwtAuth, validId, async (req, res) => {
   }
 });
 
-// The shared photo with this address, or null.
-async function sharedPhoto(shareId) {
+// The shared photo with this address, or null. `select` lets callers skip
+// loading the multi-megabyte binary image when they only need metadata.
+async function sharedPhoto(shareId, select) {
   if (!settings.read().sharing || !SHARE_ID.test(shareId)) return null;
-  return Content.findOne({ shareId: shareId });
+  const query = Content.findOne({ shareId: shareId });
+  return select ? query.select(select) : query;
 }
 
 // What the photo had applied, e.g. "Sepia + Vignette", like the page's
@@ -122,7 +124,7 @@ router.get('/p/:shareId', async (req, res) => {
   res.set('X-Robots-Tag', 'noindex');
   var photo;
   try {
-    photo = await sharedPhoto(req.params.shareId);
+    photo = await sharedPhoto(req.params.shareId, '-image -content -thumb');
   } catch (err) {
     return handleDBError(err, res);
   }

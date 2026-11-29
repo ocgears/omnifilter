@@ -101,6 +101,10 @@ module.exports = defineConfig({
     url: 'http://localhost:' + CLOUD_PORT + '/settings',
     timeout: 180000,
     reuseExistingServer: false,
-    env: serverEnv({ PORT: String(CLOUD_PORT), OMNIFILTER_MODE: 'cloud' })
+    env: serverEnv({
+      PORT: String(CLOUD_PORT),
+      OMNIFILTER_MODE: 'cloud',
+      E2E_BUILD_URL: 'http://localhost:' + PORT + '/device'
+    })
   }]
 });

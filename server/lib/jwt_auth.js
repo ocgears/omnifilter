@@ -22,12 +22,17 @@ module.exports = exports = (req, res, next) => {
 
   User.findOne({ _id: decoded.id }).select('-password').then((user) => {
     if (!user) return unauthorized(res);
-    // Tokens issued before the last password change no longer work, nor
-    // ones issued before signing out of all devices.
-    if (user.passwordChangedAt && decoded.iat < Math.floor(user.passwordChangedAt / 1000)) {
-      return unauthorized(res);
+    // Tokens carrying a tokenVersion must match the account's current one
+    // (instant revocation without 1-second timestamp races). Legacy tokens
+    // without `v` fall back to the passwordChangedAt / signedOutAt timestamps.
+    if (typeof decoded.v === 'number') {
+      if (decoded.v !== (user.tokenVersion || 0)) return unauthorized(res);
+    } else {
+      if (user.passwordChangedAt && decoded.iat < Math.floor(user.passwordChangedAt / 1000)) {
+        return unauthorized(res);
+      }
+      if (user.signedOutAt && decoded.iat <= Math.floor(user.signedOutAt / 1000)) return unauthorized(res);
     }
-    if (user.signedOutAt && decoded.iat <= Math.floor(user.signedOutAt / 1000)) return unauthorized(res);
     req.user = user;
     next();
   }, (err) => {

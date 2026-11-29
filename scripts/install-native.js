@@ -159,7 +159,7 @@ function resolveWindowsOpenCLSdk() {
     if (!fs.existsSync(header)) continue;
     if (fs.existsSync(directLib)) return sdk;
     if (fs.existsSync(archLib)) {
-      const staged = path.join(os.tmpdir(), 'omnifilter-opencl-sdk-' + archDir);
+      const staged = fs.mkdtempSync(path.join(os.tmpdir(), 'omnifilter-opencl-sdk-'));
       fs.mkdirSync(path.join(staged, 'include', 'CL'), { recursive: true });
       fs.mkdirSync(path.join(staged, 'lib'), { recursive: true });
       for (const name of fs.readdirSync(path.join(sdk, 'include', 'CL'))) {
@@ -169,22 +169,28 @@ function resolveWindowsOpenCLSdk() {
         }
       }
       fs.copyFileSync(archLib, path.join(staged, 'lib', 'OpenCL.lib'));
-      return staged;
+      return { path: staged, temporary: true };
     }
   }
-  return undefined;
+  return null;
 }
 
 function compile() {
   console.log('omnifilter: compiling the native addon');
-  const sdk = resolveWindowsOpenCLSdk();
+  const resolved = resolveWindowsOpenCLSdk();
+  const sdk = typeof resolved === 'string' ? resolved : resolved && resolved.path;
   const env = sdk ? Object.assign({}, process.env, { OPENCL_SDK: sdk }) : process.env;
   // npm puts its bundled node-gyp on the PATH for install scripts. Not
   // `rebuild`, whose clean step removes build/ (main() has emptied it).
-  const result = process.platform === 'win32' ?
-    spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', 'node-gyp configure build'],
-      { cwd: ROOT, stdio: 'inherit', env: env }) :
-    spawnSync('node-gyp', ['configure', 'build'], { cwd: ROOT, stdio: 'inherit', env: env });
+  var result;
+  try {
+    result = process.platform === 'win32' ?
+      spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', 'node-gyp configure build'],
+        { cwd: ROOT, stdio: 'inherit', env: env }) :
+      spawnSync('node-gyp', ['configure', 'build'], { cwd: ROOT, stdio: 'inherit', env: env });
+  } finally {
+    if (resolved && resolved.temporary) fs.rmSync(resolved.path, { recursive: true, force: true });
+  }
   if (result.status !== 0) {
     console.error('\nomnifilter: compiling the native addon failed. It needs a C++ compiler and the OpenCL ' +
       'headers; see "Requirements" in README.md.');

@@ -79,7 +79,10 @@ authRouter.post('/signup', limiter, signupsPerDay, jsonParser, (req, res) => {
   newUser.email = email;
   newUser.hashPassword(password)
     .then(() => newUser.save())
-    .then((data) => res.status(200).json({ token: data.generateToken(), email: newUser.email }))
+    .then((data) => {
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json({ token: data.generateToken(), email: newUser.email });
+    })
     .catch((err) => {
       if (err.code === DUPLICATE_KEY) {
         return res.status(409).json({ msg: 'An account with that email already exists' });
@@ -100,21 +103,24 @@ authRouter.get('/signin', limiter, basicHTTP, wrongPasswords, (req, res) => {
     if (!user) return User.dummyCompare(password).then(failed);
     return user.comparePassword(password).then((ok) => {
       if (!ok) return failed();
-      res.json({ msg: 'Success in signin', token: user.generateToken(), email: user.email });
-      upgradeAccount(user, password);
+      return upgradeAccount(user, password).then(() => {
+        res.set('Cache-Control', 'no-store');
+        res.json({ msg: 'Success in signin', token: user.generateToken(), email: user.email });
+      });
     });
   }).catch((err) => handleDBError(err, res));
 });
 
-// After a successful sign-in: bring an old, cheaper password hash up to the
-// current cost, and lowercase a legacy mixed-case email. Neither is needed to
-// sign in, so failures (e.g. a lowercase duplicate) are only logged.
+// On a successful sign-in: bring an old, cheaper password hash up to the
+// current cost, and lowercase a legacy mixed-case email. Awaited before the
+// reply so serverless hosts (Cloud Run) don't throttle it away; failures
+// (e.g. a lowercase duplicate) are only logged so sign-in still succeeds.
 function upgradeAccount(user, password) {
   const lower = user.email.toLowerCase();
-  if (!user.needsRehash() && user.email === lower) return;
+  if (!user.needsRehash() && user.email === lower) return Promise.resolve();
   user.email = lower;
   const rehash = user.needsRehash() ? user.hashPassword(password, { rehash: true }) : Promise.resolve();
-  rehash.then(() => user.save())
+  return rehash.then(() => user.save())
     .catch((err) => console.log('Could not upgrade account ' + user._id + ': ' +
       // Not the message, which would have the email in it.
       (err.code === DUPLICATE_KEY ? 'another account has its email in lowercase' : err.message)));

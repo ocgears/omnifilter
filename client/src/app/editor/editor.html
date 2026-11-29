@@ -229,7 +229,7 @@
           <div class="layer-header">
             <span class="layer-number" aria-hidden="true">{{ i + 1 }}</span>
             <label class="visually-hidden" [for]="'filter-' + i">Filter {{ i + 1 }}</label>
-            <select [id]="'filter-' + i" (change)="setFilter(i, $any($event.target).value)">
+            <select #filterSelect [id]="'filter-' + i" (change)="setFilter(i, filterSelect.value)">
               <option value="" [selected]="!layer.tOption">None (save the original)</option>
               @for (g of filterGroups(); track g.group) {
                 <optgroup [label]="g.group">
@@ -286,17 +286,18 @@
                   <span class="param-label">{{ p.label }}</span>
                   @if (p.type === 'range') {
                     <input
+                      #paramRange
                       type="range"
                       [min]="p.min"
                       [max]="p.max"
                       [step]="p.step"
                       [value]="layer.params[p.name]"
-                      (input)="setParam(i, p, $any($event.target).value, false)"
-                      (change)="setParam(i, p, $any($event.target).value)"
+                      (input)="setParam(i, p, paramRange.value, false)"
+                      (change)="setParam(i, p, paramRange.value)"
                     />
                     <output>{{ layer.params[p.name] }}</output>
                   } @else {
-                    <select (change)="setParam(i, p, $any($event.target).value)">
+                    <select #paramSelect (change)="setParam(i, p, paramSelect.value)">
                       @for (o of p.options; track o.value) {
                         <option [value]="o.value" [selected]="layer.params[p.name] === o.value">
                           {{ o.label }}
@@ -388,19 +389,20 @@
                   <label class="param">
                     <span class="param-label">Layer amount</span>
                     <input
+                      #amountRange
                       type="range"
                       min="0"
                       max="100"
                       step="1"
                       [value]="layer.amount"
-                      (input)="setAmount(i, $any($event.target).value, false)"
-                      (change)="setAmount(i, $any($event.target).value)"
+                      (input)="setAmount(i, amountRange.value, false)"
+                      (change)="setAmount(i, amountRange.value)"
                     />
                     <output>{{ layer.amount }}%</output>
                   </label>
                   <label class="param">
                     <span class="param-label">Blend mode</span>
-                    <select (change)="setBlend(i, $any($event.target).value)">
+                    <select #blendSelect (change)="setBlend(i, blendSelect.value)">
                       @for (o of blendModes(); track o.value) {
                         <option [value]="o.value" [selected]="layer.blend === o.value">
                           {{ o.label }}

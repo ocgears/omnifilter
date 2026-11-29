@@ -284,6 +284,12 @@ describe('detecting modern vs legacy systems', () => {
     })).to.equal(true);
     expect(system.supportsDawn({
       resolve: installed,
+      platform: 'darwin',
+      release: '21.6.0',
+      version: ''
+    })).to.equal(false);
+    expect(system.supportsDawn({
+      resolve: installed,
       platform: 'win32',
       release: '10.0.26100',
       version: '0.3.8'
@@ -293,6 +299,10 @@ describe('detecting modern vs legacy systems', () => {
   it('chooses OpenCL when available and falls back to WebGPU on modern systems without OpenCL', () => {
     expect(system.selectBackend({}, { hasOpenCL: () => true, hasWebGPU: () => true })).to.equal('opencl');
     expect(system.selectBackend({}, { hasOpenCL: () => false, hasWebGPU: () => true })).to.equal('webgpu');
+    expect(system.selectBackend({ OMNIFILTER_BACKEND: 'auto' }, {
+      hasOpenCL: () => false,
+      hasWebGPU: () => true
+    })).to.equal('webgpu');
     expect(system.selectBackend({}, { hasOpenCL: () => false, hasWebGPU: () => false })).to.equal('opencl');
     expect(system.selectBackend({ OMNIFILTER_BACKEND: 'webgpu' }, {
       hasOpenCL: () => true,
@@ -334,6 +344,7 @@ describe('detecting modern vs legacy systems', () => {
   it('falls back to the CPU execution provider if a hardware provider fails to initialise', async () => {
     const realOrt = neural.ort;
     const seenOptions = [];
+    neural.resetProviderFallback();
     neural.ort = {
       listSupportedBackends: () => [{ name: 'cpu', bundled: true }, { name: 'dml', bundled: true }],
       InferenceSession: {
@@ -347,14 +358,102 @@ describe('detecting modern vs legacy systems', () => {
       }
     };
     try {
-      const s = await neural.createSession(Buffer.alloc(0));
+      const modern = { platform: 'win32', release: '10.0.26100', env: {} };
+      const s = await neural.createSession(Buffer.alloc(0), modern);
       expect(s).to.eql({ provider: 'cpu' });
       expect(seenOptions).to.eql([
         { executionProviders: ['dml', 'cpu'], logSeverityLevel: 3 },
         { executionProviders: ['cpu'], logSeverityLevel: 3 }
       ]);
+      // Once fallen back, subsequent calls go straight to CPU until reset.
+      await neural.createSession(Buffer.alloc(0), modern);
+      expect(seenOptions[2]).to.eql({ executionProviders: ['cpu'], logSeverityLevel: 3 });
     } finally {
       neural.ort = realOrt;
+      neural.resetProviderFallback();
     }
+  });
+});
+
+describe('rate limiting and WebGPU engine safety', () => {
+  const EventEmitter = require('events');
+  const rateLimit = require(__dirname + '/../lib/rate_limit');
+  const { GpuEngine } = require(__dirname + '/../lib/webgpu/engine');
+
+  it('reserves tokens immediately for conditional limiters and refunds non-matching replies', () => {
+    const limiter = rateLimit({
+      perMinute: 1,
+      burst: 2,
+      counts: (res) => res.statusCode === 200
+    });
+    const makeRes = () => {
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.headers = {};
+      res.set = (k, v) => { res.headers[k] = v; };
+      res.status = (code) => {
+        res.statusCode = code;
+        return { json: (body) => { res.body = body; } };
+      };
+      return res;
+    };
+    const req = { ip: '127.0.0.1' };
+    var passed = 0;
+    const r1 = makeRes();
+    const r2 = makeRes();
+    const r3 = makeRes();
+    limiter(req, r1, () => { passed++; });
+    limiter(req, r2, () => { passed++; });
+    // A 3rd concurrent request cannot slip past burst=2 while r1/r2 are in flight.
+    limiter(req, r3, () => { passed++; });
+    expect(passed).to.equal(2);
+    expect(r3.statusCode).to.equal(429);
+
+    // Non-matching response refunds its token (e.g. 409 duplicate signup).
+    r1.statusCode = 409;
+    r1.emit('finish');
+    const r4 = makeRes();
+    limiter(req, r4, () => { passed++; });
+    expect(passed).to.equal(3);
+
+    // Premature disconnect before finish does not refund.
+    r2.emit('close');
+    const r5 = makeRes();
+    limiter(req, r5, () => { passed++; });
+    expect(passed).to.equal(3);
+    expect(r5.statusCode).to.equal(429);
+  });
+
+  it('destroys allocated GPUBuffers when a plan throws mid-run and copies extras outputs correctly', () => {
+    const destroyed = [];
+    const copies = [];
+    const device = {
+      lost: new Promise(() => {}),
+      createBuffer: (desc) => {
+        const buf = { size: desc.size, destroyed: false, destroy() { this.destroyed = true; destroyed.push(this); } };
+        return buf;
+      },
+      createCommandEncoder: () => ({
+        copyBufferToBuffer: (src, so, dst, doff, size) => copies.push({ src: src, dst: dst, size: size }),
+        finish: () => ({})
+      }),
+      queue: { writeBuffer: () => {}, submit: () => {} }
+    };
+    const engine = new GpuEngine(device, { vendor: 'test', architecture: '', description: '', fallback: false });
+    const src = { buffer: { size: 16, destroy() { throw new Error('src must not be destroyed'); } }, width: 2, height: 2 };
+    const badPlan = {
+      buffers: [{ name: 'b0', bytes: 16 }],
+      passes: [{ kernel: 'no_such_kernel', args: [] }],
+      output: 'b0'
+    };
+    expect(() => engine.run(badPlan, src)).to.throw(/no_such_kernel/);
+    expect(destroyed.length).to.equal(1);
+
+    const extra = { buffer: { size: 32, tag: 'extra' }, width: 2, height: 4 };
+    const noopExtra = { buffers: [], passes: [], output: 'base' };
+    const out = engine.run(noopExtra, src, { base: extra });
+    expect(copies[0].src).to.equal(extra.buffer);
+    expect(copies[0].size).to.equal(32);
+    expect(out.buffer.size).to.equal(32);
   });
 });

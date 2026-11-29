@@ -35,8 +35,8 @@ try {
 const sessions = new Map();
 var forceCpuProvider = false;
 
-function createSession(patchedBytes) {
-  const providers = forceCpuProvider ? ['cpu'] : system.ortExecutionProviders(exports.ort);
+function createSession(patchedBytes, systemOptions) {
+  const providers = forceCpuProvider ? ['cpu'] : system.ortExecutionProviders(exports.ort, systemOptions);
   const options = providers ?
     { executionProviders: providers, logSeverityLevel: 3 } :
     { logSeverityLevel: 3 };
@@ -137,8 +137,11 @@ exports = module.exports = !ort ? [] : STYLES
   }));
 
 // For tests: the ONNX Runtime module in use (replaceable with a stub), the
-// session loader and its cache.
+// session loader, its cache, and a reset for the CPU-fallback latch.
 exports.ort = ort;
 exports.createSession = createSession;
+exports.resetProviderFallback = () => {
+  forceCpuProvider = false;
+};
 exports.session = session;
 exports.sessions = sessions;

@@ -97,21 +97,22 @@ async function init(choice) {
   return describe(made);
 }
 
-function gpuError(error) {
-  const err = new Error('WebGPU error: ' + error.message);
-  // Running out of memory is down to the image's size, not the server.
-  if ((/out.of.memory/i).test(error.constructor && error.constructor.name || '') ||
-      (/out of memory/i).test(error.message)) {
-    err.message = 'The image is too large for this GPU';
-    err.code = 'UNSUPPORTED';
-    err.status = 400;
+function toWorkerError(err) {
+  if (err && err.name === 'GpuError') {
+    if (err.outOfMemory) {
+      const oom = new Error('The image is too large for this GPU');
+      oom.code = 'UNSUPPORTED';
+      oom.status = 400;
+      return oom;
+    }
+    return new Error('WebGPU error: ' + err.message);
   }
   return err;
 }
 
 // Resolves with the filtered RGBA pixels.
 async function filter(rgba, width, height, plan) {
-  if (starting) await starting.catch(() => {});
+  if (starting) await starting;
   if (!engine || engine.lost) {
     if (engine) console.log('The WebGPU device was lost; setting it up again');
     engine = null;
@@ -120,27 +121,17 @@ async function filter(rgba, width, height, plan) {
   const e = engine;
   const missing = GpuEngine.unsupported(plan);
   if (missing) throw new Error('The WebGPU backend has no ' + missing);
-  const device = e.device;
-  device.pushErrorScope('out-of-memory');
-  device.pushErrorScope('validation');
   var src = null;
   var out = null;
-  var failure = null;
   try {
-    src = e.createImage(width, height, rgba);
-    out = e.run(plan, src);
+    out = await e.checked(() => {
+      src = e.createImage(width, height, rgba);
+      return e.run(plan, src);
+    });
+    return await e.checked(() => e.readPixels(out));
   } catch (err) {
-    failure = err;
-  }
-  const validation = await device.popErrorScope();
-  const memory = await device.popErrorScope();
-  if (failure || memory || validation) {
-    e.release(src);
-    if (out) e.release(out);
-    throw failure || gpuError(memory || validation);
-  }
-  try {
-    return await e.readPixels(out);
+    if (err && err.name === 'GpuError' && err.result && !out) out = err.result;
+    throw toWorkerError(err);
   } finally {
     e.release(src);
     e.release(out);

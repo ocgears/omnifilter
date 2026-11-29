@@ -271,150 +271,164 @@ class GpuEngine {
     const named = new Map([['src', src.buffer]]);
     for (const name of Object.keys(extras || {})) named.set(name, extras[name].buffer);
     const temporary = [];
-    for (const b of plan.buffers) {
-      const buffer = device.createBuffer({ size: align4(b.bytes), usage: PIXELS });
-      if (b.init) write(device, buffer, b.init);
-      named.set(b.name, buffer);
-      if (b.name !== plan.output) temporary.push(buffer);
-    }
-
-    // Each dispatch: the pass, its global size, and row0 for a band.
-    const dispatches = [];
-    for (const pass of plan.passes) {
-      const k = this.kernel(pass.kernel);
-      if (pass.args.length !== k.args.length) {
-        throw new Error(pass.kernel + ' takes ' + k.args.length + ' arguments, the plan gave ' +
-          pass.args.length);
+    // Every buffer this run allocates, so a throw before submit releases them all.
+    const owned = [];
+    try {
+      for (const b of plan.buffers) {
+        const buffer = device.createBuffer({ size: align4(b.bytes), usage: PIXELS });
+        owned.push(buffer);
+        if (b.init) write(device, buffer, b.init);
+        named.set(b.name, buffer);
+        if (b.name !== plan.output) temporary.push(buffer);
       }
-      const global = pass.global || [width, height];
-      const gx = global[0];
-      const gy = global[1] || 1;
-      const banded = this.bands && pass.band && KERNELS[pass.kernel].guard === 'band';
-      if (!banded) {
-        dispatches.push({ pass: pass, kernel: k, gx: gx, gy: gy, row0: null });
-        continue;
-      }
-      for (var row0 = 0; row0 < gy; row0 += pass.band) {
-        dispatches.push({ pass: pass, kernel: k, gx: gx, gy: Math.min(pass.band, gy - row0), row0: row0 });
-      }
-    }
 
-    const slots = Math.max(1, dispatches.length);
-    const uniforms = device.createBuffer({ size: slots * UNIFORM_SLOT, usage: USAGE.UNIFORM | USAGE.COPY_DST });
-    temporary.push(uniforms);
-    const uniformData = new ArrayBuffer(slots * UNIFORM_SLOT);
-    const dataBuffers = new Map();
-
-    const commands = dispatches.map((d, index) => {
-      const pass = d.pass;
-      const k = d.kernel;
-      // Scalars, in declaration order, then the global size (8-aligned).
-      const view = new DataView(uniformData, index * UNIFORM_SLOT, UNIFORM_SLOT);
-      var offset = 0;
-      const entries = [];
-      pass.args.forEach((arg, n) => {
-        const decl = k.args[n];
-        if (decl.kind === 'i32' || decl.kind === 'f32') {
-          var value = arg.int !== undefined ? arg.int : arg.float;
-          // A band's row0 is the kernel's last argument.
-          if (d.row0 !== null && n === pass.args.length - 1) value = d.row0;
-          if (decl.kind === 'i32') view.setInt32(offset, Math.round(value), true);
-          else view.setFloat32(offset, value, true);
-          offset += 4;
-          return;
+      // Each dispatch: the pass, its global size, and row0 for a band.
+      const dispatches = [];
+      for (const pass of plan.passes) {
+        const k = this.kernel(pass.kernel);
+        if (pass.args.length !== k.args.length) {
+          throw new Error(pass.kernel + ' takes ' + k.args.length + ' arguments, the plan gave ' +
+            pass.args.length);
         }
-        var buffer;
-        if (arg.buf !== undefined) buffer = named.get(arg.buf);
-        else if (arg.img !== undefined) buffer = named.get(arg.img);
-        else if (arg.img3d !== undefined) buffer = named.get(arg.img3d);
-        else if (arg.data !== undefined) {
-          // One buffer per data argument, shared by a pass's bands.
-          buffer = dataBuffers.get(arg);
-          if (!buffer) {
-            const bytes = arg.data;
-            buffer = device.createBuffer({
-              size: align4(bytes.byteLength),
-              usage: USAGE.STORAGE | USAGE.COPY_DST,
-              mappedAtCreation: true
-            });
-            new Uint8Array(buffer.getMappedRange()).set(
-              new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-            buffer.unmap();
-            temporary.push(buffer);
-            dataBuffers.set(arg, buffer);
+        const global = pass.global || [width, height];
+        const gx = global[0];
+        const gy = global[1] || 1;
+        const banded = this.bands && pass.band && KERNELS[pass.kernel].guard === 'band';
+        if (!banded) {
+          dispatches.push({ pass: pass, kernel: k, gx: gx, gy: gy, row0: null });
+          continue;
+        }
+        for (var row0 = 0; row0 < gy; row0 += pass.band) {
+          dispatches.push({ pass: pass, kernel: k, gx: gx, gy: Math.min(pass.band, gy - row0), row0: row0 });
+        }
+      }
+
+      const slots = Math.max(1, dispatches.length);
+      const uniforms = device.createBuffer({ size: slots * UNIFORM_SLOT, usage: USAGE.UNIFORM | USAGE.COPY_DST });
+      owned.push(uniforms);
+      temporary.push(uniforms);
+      const uniformData = new ArrayBuffer(slots * UNIFORM_SLOT);
+      const dataBuffers = new Map();
+
+      const commands = dispatches.map((d, index) => {
+        const pass = d.pass;
+        const k = d.kernel;
+        // Scalars, in declaration order, then the global size (8-aligned).
+        const view = new DataView(uniformData, index * UNIFORM_SLOT, UNIFORM_SLOT);
+        var offset = 0;
+        const entries = [];
+        pass.args.forEach((arg, n) => {
+          const decl = k.args[n];
+          if (decl.kind === 'i32' || decl.kind === 'f32') {
+            var value = arg.int !== undefined ? arg.int : arg.float;
+            // A band's row0 is the kernel's last argument.
+            if (d.row0 !== null && n === pass.args.length - 1) value = d.row0;
+            if (decl.kind === 'i32') view.setInt32(offset, Math.round(value), true);
+            else view.setFloat32(offset, value, true);
+            offset += 4;
+            return;
           }
-        }
-        if (!buffer) throw new Error(pass.kernel + ': argument ' + decl.name + ' has no buffer');
-        entries.push({ binding: entries.length, resource: { buffer: buffer } });
+          var buffer;
+          if (arg.buf !== undefined) buffer = named.get(arg.buf);
+          else if (arg.img !== undefined) buffer = named.get(arg.img);
+          else if (arg.img3d !== undefined) buffer = named.get(arg.img3d);
+          else if (arg.data !== undefined) {
+            // One buffer per data argument, shared by a pass's bands.
+            buffer = dataBuffers.get(arg);
+            if (!buffer) {
+              const bytes = arg.data;
+              buffer = device.createBuffer({
+                size: align4(bytes.byteLength),
+                usage: USAGE.STORAGE | USAGE.COPY_DST,
+                mappedAtCreation: true
+              });
+              owned.push(buffer);
+              new Uint8Array(buffer.getMappedRange()).set(
+                new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+              buffer.unmap();
+              temporary.push(buffer);
+              dataBuffers.set(arg, buffer);
+            }
+          }
+          if (!buffer) throw new Error(pass.kernel + ': argument ' + decl.name + ' has no buffer');
+          entries.push({ binding: entries.length, resource: { buffer: buffer } });
+        });
+        offset = Math.ceil(offset / 8) * 8;
+        view.setUint32(offset, d.gx, true);
+        view.setUint32(offset + 4, d.gy, true);
+        entries.push({
+          binding: entries.length,
+          resource: { buffer: uniforms, offset: index * UNIFORM_SLOT, size: offset + 8 }
+        });
+        const p = this.pipeline(pass.kernel);
+        return {
+          pipeline: p.pipeline,
+          bindGroup: device.createBindGroup({ layout: p.layout, entries: entries }),
+          x: Math.ceil(d.gx / k.workgroup[0]),
+          y: Math.ceil(d.gy / k.workgroup[1]),
+          // Bands are submitted on their own.
+          alone: d.row0 !== null
+        };
       });
-      offset = Math.ceil(offset / 8) * 8;
-      view.setUint32(offset, d.gx, true);
-      view.setUint32(offset + 4, d.gy, true);
-      entries.push({
-        binding: entries.length,
-        resource: { buffer: uniforms, offset: index * UNIFORM_SLOT, size: offset + 8 }
-      });
-      const p = this.pipeline(pass.kernel);
-      return {
-        pipeline: p.pipeline,
-        bindGroup: device.createBindGroup({ layout: p.layout, entries: entries }),
-        x: Math.ceil(d.gx / k.workgroup[0]),
-        y: Math.ceil(d.gy / k.workgroup[1]),
-        // Bands are submitted on their own.
-        alone: d.row0 !== null
+      device.queue.writeBuffer(uniforms, 0, uniformData);
+
+      // Consecutive dispatches share a compute pass and a submission, except
+      // bands, which each get their own.
+      var encoder = device.createCommandEncoder();
+      var compute = null;
+      const flush = () => {
+        if (compute) compute.end();
+        compute = null;
+        device.queue.submit([encoder.finish()]);
+        encoder = device.createCommandEncoder();
       };
-    });
-    device.queue.writeBuffer(uniforms, 0, uniformData);
-
-    // Consecutive dispatches share a compute pass and a submission, except
-    // bands, which each get their own.
-    var encoder = device.createCommandEncoder();
-    var compute = null;
-    const flush = () => {
+      for (const c of commands) {
+        if (c.alone && compute) flush();
+        if (!compute) compute = encoder.beginComputePass();
+        compute.setPipeline(c.pipeline);
+        compute.setBindGroup(0, c.bindGroup);
+        compute.dispatchWorkgroups(c.x, c.y);
+        if (c.alone) flush();
+      }
       if (compute) compute.end();
-      compute = null;
-      device.queue.submit([encoder.finish()]);
-      encoder = device.createCommandEncoder();
-    };
-    for (const c of commands) {
-      if (c.alone && compute) flush();
-      if (!compute) compute = encoder.beginComputePass();
-      compute.setPipeline(c.pipeline);
-      compute.setBindGroup(0, c.bindGroup);
-      compute.dispatchWorkgroups(c.x, c.y);
-      if (c.alone) flush();
-    }
-    if (compute) compute.end();
 
-    var output = named.get(plan.output);
-    if (!output) throw new Error('The plan has no output buffer ' + plan.output);
-    // A plan with nothing to do outputs its input; hand back a copy.
-    const inputs = [src.buffer].concat(Object.keys(extras || {}).map((n) => extras[n].buffer));
-    if (inputs.includes(output)) {
-      output = device.createBuffer({ size: src.buffer.size, usage: PIXELS });
-      encoder.copyBufferToBuffer(src.buffer, 0, output, 0, src.buffer.size);
+      var output = named.get(plan.output);
+      if (!output) throw new Error('The plan has no output buffer ' + plan.output);
+      // A plan with nothing to do outputs an input; hand back a copy of it.
+      const inputs = [src.buffer].concat(Object.keys(extras || {}).map((n) => extras[n].buffer));
+      if (inputs.includes(output)) {
+        const source = output;
+        output = device.createBuffer({ size: source.size, usage: PIXELS });
+        owned.push(output);
+        encoder.copyBufferToBuffer(source, 0, output, 0, source.size);
+      }
+      device.queue.submit([encoder.finish()]);
+      // Freed once the work that uses them is done.
+      for (const b of temporary) b.destroy();
+      return {
+        buffer: output,
+        width: outputSize ? outputSize.width : width,
+        height: outputSize ? outputSize.height : height
+      };
+    } catch (err) {
+      for (const b of owned) b.destroy();
+      throw err;
     }
-    device.queue.submit([encoder.finish()]);
-    // Freed once the work that uses them is done.
-    for (const b of temporary) b.destroy();
-    return {
-      buffer: output,
-      width: outputSize ? outputSize.width : width,
-      height: outputSize ? outputSize.height : height
-    };
   }
 
   // Resolves with a copy of an image's pixels.
   async readPixels(image) {
     const size = image.width * image.height * 4;
     const staging = this.device.createBuffer({ size: align4(size), usage: USAGE.MAP_READ | USAGE.COPY_DST });
-    const encoder = this.device.createCommandEncoder();
-    encoder.copyBufferToBuffer(image.buffer, 0, staging, 0, align4(size));
-    this.device.queue.submit([encoder.finish()]);
-    await staging.mapAsync(MAP_READ);
-    const out = new Uint8Array(staging.getMappedRange(0, align4(size)).slice(0, size));
-    staging.destroy();
-    return out;
+    try {
+      const encoder = this.device.createCommandEncoder();
+      encoder.copyBufferToBuffer(image.buffer, 0, staging, 0, align4(size));
+      this.device.queue.submit([encoder.finish()]);
+      await staging.mapAsync(MAP_READ);
+      return new Uint8Array(staging.getMappedRange(0, align4(size)).slice(0, size));
+    } finally {
+      staging.destroy();
+    }
   }
 
   // Resolves once the GPU has finished everything submitted so far.

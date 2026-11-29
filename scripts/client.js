@@ -81,8 +81,13 @@ const api = process.env.OMNIFILTER_API;
 if (api !== undefined) {
   const index = path.join(distDir, 'index.html');
   const attr = api.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  const html = fs.readFileSync(index, 'utf8').replace(/(<meta charset="utf-8">)/i,
+  const original = fs.readFileSync(index, 'utf8');
+  const html = original.replace(/(<meta\s+charset="utf-8"\s*\/?>)/i,
     '$1\n  <meta name="omnifilter-api" content="' + attr + '">');
+  if (html === original) {
+    console.error('Could not find <meta charset="utf-8"> in ' + index + ' to inject OMNIFILTER_API.');
+    process.exit(1);
+  }
   fs.writeFileSync(index, html);
   console.log('The client calls the API at ' + (api.replace(/\/+$/, '') || 'the page\'s own address') + '.');
 }
