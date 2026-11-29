@@ -72,13 +72,17 @@ function ignoreDeviceSetting() {
   const saved = {};
   const names = ['OMNIFILTER_DEVICE', 'OMNIFILTER_BACKEND'];
   before(() => {
-    for (const name of names) {
-      saved[name] = process.env[name];
-      delete process.env[name];
-    }
+    for (const name of names) saved[name] = process.env[name];
+    delete process.env.OMNIFILTER_DEVICE;
+    // Pin OpenCL explicitly so auto-detection does not probe native.devices()
+    // at require time when Dawn (webgpu) is also installed.
+    process.env.OMNIFILTER_BACKEND = 'opencl';
   });
   after(() => {
-    for (const name of names) if (saved[name] !== undefined) process.env[name] = saved[name];
+    for (const name of names) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
   });
 }
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

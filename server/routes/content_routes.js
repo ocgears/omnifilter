@@ -43,13 +43,13 @@ const UPLOAD_SECONDS = Number(process.env.OMNIFILTER_UPLOAD_SECONDS) || 120;
 // still being read and saved, so it can't get round the limits by doing
 // that over and over.
 function oneUploadAtATime(req, res, next) {
-  if (res.closed || req.destroyed) return;
+  if (res.closed || res.destroyed) return;
   const cancel = new AbortController();
   const closed = new Promise((resolve) => res.once('close', resolve));
   res.once('close', () => cancel.abort());
   req.uploadCancelled = cancel.signal;
   uploads.run(String(req.user._id), () => {
-    if (res.closed || req.destroyed) return;
+    if (res.closed || res.destroyed) return;
     // A client that takes its turn and then sends its photo a trickle at a
     // time would keep everyone else waiting, so it gets a while to send it.
     const deadline = setTimeout(() => {
@@ -238,7 +238,7 @@ async function transformPhoto(req, res, recipe, options) {
     return undefined;
   }
 
-  if (res.closed || req.destroyed) return undefined;
+  if (res.closed || res.destroyed) return undefined;
   // If the client goes away while the transform is waiting, drop it.
   const cancel = new AbortController();
   res.on('close', () => {
