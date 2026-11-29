@@ -26,6 +26,14 @@ const PIXELS = USAGE.STORAGE | USAGE.COPY_SRC | USAGE.COPY_DST;
 const UNIFORM_SLOT = 256;
 
 const align4 = (n) => Math.max(4, Math.ceil(n / 4) * 4);
+const now = () =>
+  typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+
+function passProfiler(engine) {
+  if (engine.profilePasses) return engine.profilePasses;
+  const g = typeof globalThis !== 'undefined' ? globalThis.OMNIFILTER_PROFILE_PASSES : false;
+  return g || false;
+}
 
 // Copies bytes (any typed array) into a buffer. writeBuffer takes whole
 // 4-byte words, so an odd length is padded.
@@ -48,6 +56,10 @@ class GpuEngine {
     this.device = device;
     this.adapterInfo = adapterInfo;
     this.bands = Boolean(options && options.bands);
+    // Opt-in per-pass timing: true logs to console, a function receives
+    // { kernel, ms }[] after the GPU finishes each pass. Off by default.
+    this.profilePasses = (options && options.profilePasses) || false;
+    this.lastPassTimings = null;
     this.kernels = new Map();
     this.pipelines = new Map();
     // Set when the device is lost (driver reset, a tab in the background too
@@ -260,11 +272,9 @@ class GpuEngine {
     if (image) image.buffer.destroy();
   }
 
-  // Runs a plan on src (which it leaves alone) and returns a new image with
-  // the result; the caller releases it. extras are more input images, by the
-  // buffer names the plan uses for them. The plan works on src's size, and
-  // so does its output unless outputSize ({ width, height }) says otherwise.
-  run(plan, src, extras, outputSize) {
+  // Allocates buffers, packs uniforms and builds compute commands for a plan.
+  // Shared by run() and profileRun(). Releases all allocated buffers on throw.
+  _prepareRun(plan, src, extras, outputSize) {
     const device = this.device;
     const width = src.width;
     const height = src.height;
@@ -284,7 +294,8 @@ class GpuEngine {
 
       // Each dispatch: the pass, its global size, and row0 for a band.
       const dispatches = [];
-      for (const pass of plan.passes) {
+      for (let passIndex = 0; passIndex < plan.passes.length; passIndex++) {
+        const pass = plan.passes[passIndex];
         const k = this.kernel(pass.kernel);
         if (pass.args.length !== k.args.length) {
           throw new Error(pass.kernel + ' takes ' + k.args.length + ' arguments, the plan gave ' +
@@ -295,11 +306,18 @@ class GpuEngine {
         const gy = global[1] || 1;
         const banded = this.bands && pass.band && KERNELS[pass.kernel].guard === 'band';
         if (!banded) {
-          dispatches.push({ pass: pass, kernel: k, gx: gx, gy: gy, row0: null });
+          dispatches.push({ pass: pass, passIndex: passIndex, kernel: k, gx: gx, gy: gy, row0: null });
           continue;
         }
         for (var row0 = 0; row0 < gy; row0 += pass.band) {
-          dispatches.push({ pass: pass, kernel: k, gx: gx, gy: Math.min(pass.band, gy - row0), row0: row0 });
+          dispatches.push({
+            pass: pass,
+            passIndex: passIndex,
+            kernel: k,
+            gx: gx,
+            gy: Math.min(pass.band, gy - row0),
+            row0: row0
+          });
         }
       }
 
@@ -362,6 +380,8 @@ class GpuEngine {
         });
         const p = this.pipeline(pass.kernel);
         return {
+          kernel: pass.kernel,
+          passIndex: d.passIndex,
           pipeline: p.pipeline,
           bindGroup: device.createBindGroup({ layout: p.layout, entries: entries }),
           x: Math.ceil(d.gx / k.workgroup[0]),
@@ -371,6 +391,36 @@ class GpuEngine {
         };
       });
       device.queue.writeBuffer(uniforms, 0, uniformData);
+
+      const output = named.get(plan.output);
+      if (!output) throw new Error('The plan has no output buffer ' + plan.output);
+      // A plan with nothing to do outputs an input; hand back a copy of it.
+      const inputs = [src.buffer].concat(Object.keys(extras || {}).map((n) => extras[n].buffer));
+      return {
+        commands: commands,
+        temporary: temporary,
+        owned: owned,
+        output: output,
+        copyFromInput: inputs.includes(output),
+        width: outputSize ? outputSize.width : width,
+        height: outputSize ? outputSize.height : height
+      };
+    } catch (err) {
+      for (const b of owned) b.destroy();
+      throw err;
+    }
+  }
+
+  // Runs a plan on src (which it leaves alone) and returns a new image with
+  // the result; the caller releases it. extras are more input images, by the
+  // buffer names the plan uses for them. The plan works on src's size, and
+  // so does its output unless outputSize ({ width, height }) says otherwise.
+  run(plan, src, extras, outputSize) {
+    const device = this.device;
+    const prep = this._prepareRun(plan, src, extras, outputSize);
+    const profiler = passProfiler(this);
+    try {
+      if (profiler) return this._runProfiled(prep, profiler);
 
       // Consecutive dispatches share a compute pass and a submission, except
       // bands, which each get their own.
@@ -382,7 +432,7 @@ class GpuEngine {
         device.queue.submit([encoder.finish()]);
         encoder = device.createCommandEncoder();
       };
-      for (const c of commands) {
+      for (const c of prep.commands) {
         if (c.alone && compute) flush();
         if (!compute) compute = encoder.beginComputePass();
         compute.setPipeline(c.pipeline);
@@ -392,26 +442,131 @@ class GpuEngine {
       }
       if (compute) compute.end();
 
-      var output = named.get(plan.output);
-      if (!output) throw new Error('The plan has no output buffer ' + plan.output);
-      // A plan with nothing to do outputs an input; hand back a copy of it.
-      const inputs = [src.buffer].concat(Object.keys(extras || {}).map((n) => extras[n].buffer));
-      if (inputs.includes(output)) {
+      var output = prep.output;
+      if (prep.copyFromInput) {
         const source = output;
         output = device.createBuffer({ size: source.size, usage: PIXELS });
-        owned.push(output);
+        prep.owned.push(output);
         encoder.copyBufferToBuffer(source, 0, output, 0, source.size);
       }
       device.queue.submit([encoder.finish()]);
       // Freed once the work that uses them is done.
-      for (const b of temporary) b.destroy();
+      for (const b of prep.temporary) b.destroy();
+      return { buffer: output, width: prep.width, height: prep.height };
+    } catch (err) {
+      for (const b of prep.owned) b.destroy();
+      throw err;
+    }
+  }
+
+  // Submits each pass in its own command buffer and brackets completion with
+  // queue.onSubmittedWorkDone(), logging or passing { kernel, ms }[] once done.
+  _runProfiled(prep, profiler) {
+    const device = this.device;
+    const hasDone = typeof device.queue.onSubmittedWorkDone === 'function';
+    var prev = now();
+    const timings = [];
+    const pending = [];
+    if (hasDone) {
+      pending.push(device.queue.onSubmittedWorkDone().then(() => {
+        prev = now();
+      }));
+    }
+    var i = 0;
+    while (i < prep.commands.length) {
+      const passIndex = prep.commands[i].passIndex;
+      const kernel = prep.commands[i].kernel;
+      while (i < prep.commands.length && prep.commands[i].passIndex === passIndex) {
+        const c = prep.commands[i++];
+        const encoder = device.createCommandEncoder();
+        const compute = encoder.beginComputePass();
+        compute.setPipeline(c.pipeline);
+        compute.setBindGroup(0, c.bindGroup);
+        compute.dispatchWorkgroups(c.x, c.y);
+        compute.end();
+        device.queue.submit([encoder.finish()]);
+      }
+      if (hasDone) {
+        pending.push(device.queue.onSubmittedWorkDone().then(() => {
+          const t = now();
+          timings.push({ kernel: kernel, ms: Math.max(0, t - prev) });
+          prev = t;
+        }));
+      } else {
+        timings.push({ kernel: kernel, ms: 0 });
+      }
+    }
+    var output = prep.output;
+    if (prep.copyFromInput) {
+      const source = output;
+      output = device.createBuffer({ size: source.size, usage: PIXELS });
+      prep.owned.push(output);
+      const encoder = device.createCommandEncoder();
+      encoder.copyBufferToBuffer(source, 0, output, 0, source.size);
+      device.queue.submit([encoder.finish()]);
+    }
+    for (const b of prep.temporary) b.destroy();
+    const report = () => {
+      this.lastPassTimings = timings;
+      if (typeof profiler === 'function') {
+        profiler(timings);
+      } else {
+        const summary = timings.map((p) => p.kernel + ' ' + p.ms.toFixed(2) + 'ms').join(', ');
+        console.log('[omnifilter:passes] ' + (summary || '(no passes)'));
+      }
+    };
+    if (pending.length) {
+      Promise.all(pending).then(report, () => undefined);
+    } else {
+      report();
+    }
+    return { buffer: output, width: prep.width, height: prep.height };
+  }
+
+  // Runs a plan one pass at a time, awaiting queue.onSubmittedWorkDone() after
+  // each pass, and resolves with the output image and { kernel, ms }[] timings.
+  async profileRun(plan, src, extras, outputSize) {
+    const device = this.device;
+    const prep = this._prepareRun(plan, src, extras, outputSize);
+    const hasDone = typeof device.queue.onSubmittedWorkDone === 'function';
+    const passes = [];
+    try {
+      if (hasDone) await device.queue.onSubmittedWorkDone();
+      var i = 0;
+      while (i < prep.commands.length) {
+        const passIndex = prep.commands[i].passIndex;
+        const kernel = prep.commands[i].kernel;
+        const start = now();
+        while (i < prep.commands.length && prep.commands[i].passIndex === passIndex) {
+          const c = prep.commands[i++];
+          const encoder = device.createCommandEncoder();
+          const compute = encoder.beginComputePass();
+          compute.setPipeline(c.pipeline);
+          compute.setBindGroup(0, c.bindGroup);
+          compute.dispatchWorkgroups(c.x, c.y);
+          compute.end();
+          device.queue.submit([encoder.finish()]);
+          if (hasDone) await device.queue.onSubmittedWorkDone();
+        }
+        passes.push({ kernel: kernel, ms: Math.max(0, now() - start) });
+      }
+      var output = prep.output;
+      if (prep.copyFromInput) {
+        const source = output;
+        output = device.createBuffer({ size: source.size, usage: PIXELS });
+        prep.owned.push(output);
+        const encoder = device.createCommandEncoder();
+        encoder.copyBufferToBuffer(source, 0, output, 0, source.size);
+        device.queue.submit([encoder.finish()]);
+      }
+      for (const b of prep.temporary) b.destroy();
+      this.lastPassTimings = passes;
       return {
-        buffer: output,
-        width: outputSize ? outputSize.width : width,
-        height: outputSize ? outputSize.height : height
+        image: { buffer: output, width: prep.width, height: prep.height },
+        passes: passes
       };
     } catch (err) {
-      for (const b of owned) b.destroy();
+      for (const b of prep.owned) b.destroy();
       throw err;
     }
   }

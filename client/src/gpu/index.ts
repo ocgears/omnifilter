@@ -4,18 +4,32 @@
 // same kernels for WebGL2), filters.ts (the shared filter definitions) and
 // stack.ts (filter stacks).
 import { GpuEngine } from './engine';
-import type { FilterEngine } from './engine-api';
+import type { FilterEngine, PassTiming } from './engine-api';
 import { allFilterNames, buildPlan, previewable } from './filters';
 import { StackLayer, StackRenderer } from './stack';
 
 export { GpuEngine } from './engine';
 export type { NativePlan } from './engine';
-export type { EngineImage, FilterEngine } from './engine-api';
+export type {
+  EngineImage,
+  FilterEngine,
+  PassProfiler,
+  PassTiming,
+  ProfiledRun,
+} from './engine-api';
 export { allFilterNames, previewable };
 export { Animator } from './animation';
 export type { Animation, AnimatorOptions, PauseReason, Touch } from './animation';
+export { ReactionDiffusionAnimation } from './animate-rd';
+export type { RdAnimationOptions, RdColour, RdStyle } from './animate-rd';
+export { RippleAnimation } from './animate-ripple';
+export type { RippleAnimationOptions } from './animate-ripple';
+export { encodeGif } from './gif-encoder';
+export type { GifEncodeOptions, GifFrame } from './gif-encoder';
+export { GifRecorder } from './gif-recorder';
+export type { GifRecorderOptions, GifRecordingResult } from './gif-recorder';
 export { StackRenderer } from './stack';
-export type { StackLayer, StackResult } from './stack';
+export type { RenderOptions, StackLayer, StackResult } from './stack';
 
 // For the end-to-end tests: use WebGL2 even where there's WebGPU.
 export function forceWebgl2(): boolean {
@@ -66,6 +80,13 @@ export interface GpuDebugApi {
     height: number,
     params?: Record<string, unknown>,
   ): Promise<number[]>;
+  profileFilter(
+    name: string,
+    rgba: number[] | Uint8Array,
+    width: number,
+    height: number,
+    params?: Record<string, unknown>,
+  ): Promise<PassTiming[]>;
   runStack(
     layers: StackLayer[],
     blendModes: string[],
@@ -113,6 +134,20 @@ export function installDebugApi(win: Window & { omnifilterGpu?: GpuDebugApi }): 
       e.release(src);
       e.release(out);
       return Array.from(pixels);
+    },
+    async profileFilter(name, rgba, width, height, params = {}) {
+      const e = await engine();
+      if (!e.profileRun) throw new Error('Per-pass profiling is not supported on this engine');
+      const built = buildPlan(name, width, height, params);
+      if (!('plan' in built)) throw new Error(name + ' ' + built.reason);
+      const src = e.createImage(width, height, Uint8Array.from(rgba));
+      try {
+        const { image, passes } = await e.profileRun(built.plan, src);
+        e.release(image);
+        return passes;
+      } finally {
+        e.release(src);
+      }
     },
     async runStack(layers, blendModes, rgba, width, height) {
       const e = await engine();

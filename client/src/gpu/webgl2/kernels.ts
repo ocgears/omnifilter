@@ -31,7 +31,12 @@ const STRIDED: Record<string, { stride: string; index: string }> = {
   downsample_box: { stride: 'small_width', index: 'sy * small_width + sx' },
   block_average: { stride: 'blocks_x', index: 'by * blocks_x + bx' },
   rd_init: { stride: 'gw', index: 'y * gw + x' },
+  rd_seed: { stride: 'gw', index: 'y * gw + x' },
   rd_step: { stride: 'gw', index: 'y * gw + x' },
+  // Wave ripple animation kernels (server/lib/webgpu/kernels/wave.js).
+  wave_init: { stride: 'gw', index: 'y * gw + x' },
+  wave_seed: { stride: 'gw', index: 'y * gw + x' },
+  wave_step: { stride: 'gw', index: 'y * gw + x' },
 };
 
 const OUTPUTS = ['out', 'f32out', 'i32out', 'f4out'];

@@ -133,6 +133,12 @@ fn f(v: vec3f, y: f32, x: f32) -> vec3f {
     expect(glKernel('median', 4096).maySkip).toBe(false);
     expect(glKernel('downsample_box', 4096).maySkip).toBe(true);
     expect(glKernel('rd_step', 4096).perTexel).toBe(1);
+    const seed = glKernel('rd_seed', 4096);
+    expect(glKernelKind('rd_seed')).toBe('gpu');
+    expect(seed.perTexel).toBe(1);
+    expect(seed.stride).toBe('gw');
+    expect(seed.source).toContain('uniform highp usampler2D _b_cells_in;');
+    expect(seed.source).toContain('_res4 = floatBitsToUint(vec4(uv, c.zw));');
   });
 
   it('writes out short constant loops, so arrays are indexed by constants', () => {
@@ -159,5 +165,20 @@ fn f() -> f32 {
     expect(translate('fn f() -> f32 { return gamma * 2.0; }', { gamma: scalarF })).toContain(
       'return (gamma * 2.0);',
     );
+  });
+
+  // Wave ripple animation kernels (server/lib/webgpu/kernels/wave.js).
+  it('compiles all four wave ripple kernels as WebGL2 GPU shaders', () => {
+    for (const name of ['wave_init', 'wave_seed', 'wave_step', 'wave_render']) {
+      expect(glKernelKind(name), name).toBe('gpu');
+      const k = glKernel(name, 4096);
+      expect(k.source, name).toContain('void _kernel(uvec3 gid) {');
+      expect(k.source, name).not.toMatch(/\b(let|fn|vec[234][fiu]|f32|i32|u32)\b/);
+    }
+    expect(glKernel('wave_init', 4096).perTexel).toBe(1);
+    expect(glKernel('wave_seed', 4096).perTexel).toBe(1);
+    expect(glKernel('wave_step', 4096).perTexel).toBe(1);
+    expect(glKernel('wave_render', 4096).perTexel).toBe(4);
+    expect(glKernel('wave_render', 4096).maySkip).toBe(false);
   });
 });

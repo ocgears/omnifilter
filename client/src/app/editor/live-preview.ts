@@ -37,6 +37,10 @@ export class LivePreview implements OnDestroy {
   // images, so the two don't compete for a phone GPU's time and memory.
   // Changes made meanwhile are drawn when it's unpaused.
   readonly paused = input(false);
+  // Set while a slider is being dragged: painterly filters run at a capped
+  // draft working size for responsive feedback, then refine to the exact
+  // server-matching working size once settled (draft becomes false).
+  readonly draft = input(false);
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
   readonly mode = signal<Mode>('starting');
@@ -99,6 +103,7 @@ export class LivePreview implements OnDestroy {
       this.layers();
       this.blendModes();
       this.comparing();
+      this.draft();
       if (!this.paused()) this.schedule();
     });
     effect(() => {
@@ -188,10 +193,11 @@ export class LivePreview implements OnDestroy {
         await engine.preparePipelines(kernels);
         if (this.destroyed || renderer !== this.renderer || loadToken !== this.loading) return;
       }
-      let result = renderer.render(layers);
+      const draft = this.draft();
+      let result = renderer.render(layers, { draft });
       if ('unsupported' in result) {
         this.stoppedAt.set({ layer: result.unsupported + 1, reason: result.reason });
-        result = renderer.render(layers.slice(0, result.unsupported));
+        result = renderer.render(layers.slice(0, result.unsupported), { draft });
       } else {
         this.stoppedAt.set(null);
       }

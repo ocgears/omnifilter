@@ -117,6 +117,22 @@ fn read_u64(k: u32) -> f32 {
   state[y * gw + x] = vec4f(1.0 - 0.5 * v, v, feed, kill + (l - 0.5) * kill_range);`
   },
 
+  rd_seed: {
+    args: 'cells_in:f4s cells_out:f4out gw:i32 gh:i32 cx:f32 cy:f32 radius:f32',
+    guard: 'none',
+    workgroup: [8, 8],
+    body: `
+  let x = i32(gid.x);
+  let y = i32(gid.y);
+  if (x >= gw || y >= gh) { return; }
+  let c = cells_in[y * gw + x];
+  let dx = (f32(x) + 0.5) - cx;
+  let dy = (f32(y) + 0.5) - cy;
+  let inside = radius > 0.0 && dx * dx + dy * dy <= radius * radius;
+  let uv = select(c.xy, vec2f(0.5, 1.0), inside);
+  cells_out[y * gw + x] = vec4f(uv, c.zw);`
+  },
+
   rd_step: {
     args: 'cells_in:f4s cells_out:f4out gw:i32 gh:i32 du:f32 dv:f32 dt:f32',
     guard: 'none',

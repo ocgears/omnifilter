@@ -36,6 +36,9 @@ export interface AnimatorOptions {
   requestFrame?: (cb: () => void) => number;
   cancelFrame?: (id: number) => void;
   now?: () => number;
+  // Called synchronously right after present() while the canvas swapchain
+  // still holds the drawn frame (before awaiting engine.done()).
+  onPresent?: () => void;
   // Called after each frame drawn, and when a frame fails.
   onFrame?: (fps: number | null) => void;
   onError?: (err: unknown) => void;
@@ -49,8 +52,10 @@ export class Animator {
   private touches: Touch[] = [];
   private scheduled: number | null = null;
   private busy = false;
+  private drawPromise: Promise<void> | null = null;
   private started = false;
   private destroyed = false;
+  private lastImage: EngineImage | null = null;
   private readonly requestFrame: (cb: () => void) => number;
   private readonly cancelFrame: (id: number) => void;
   private readonly now: () => number;
@@ -109,14 +114,41 @@ export class Animator {
 
   async reset(): Promise<void> {
     if (!this.started || this.destroyed) return;
+    if (this.scheduled !== null) {
+      this.cancelFrame(this.scheduled);
+      this.scheduled = null;
+    }
+    while (this.drawPromise) await this.drawPromise;
+    if (!this.started || this.destroyed) return;
     this.touches = [];
+    this.lastImage = null;
     this.animation.reset(this.engine, this.photo);
-    if (!this.busy) await this.draw();
+    await this.draw();
+    this.schedule();
+  }
+
+  // Re-draws the last frame onto the canvas synchronously so callers copying
+  // from a WebGPU canvas outside a frame turn get the current image.
+  presentCurrent(): boolean {
+    if (!this.lastImage || this.destroyed) return false;
+    this.engine.present(this.lastImage, this.options.canvas);
+    return true;
+  }
+
+  // Reads back the last frame's straight-alpha RGBA pixels straight from the
+  // GPU image (immune to WebGPU swapchain clearing).
+  async readCurrentPixels(): Promise<{ rgba: Uint8Array; width: number; height: number } | null> {
+    const image = this.lastImage;
+    if (!image || this.destroyed) return null;
+    const rgba = await this.engine.readPixels(image);
+    if (this.destroyed) return null;
+    return { rgba, width: image.width, height: image.height };
   }
 
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.lastImage = null;
     if (this.scheduled !== null) this.cancelFrame(this.scheduled);
     this.scheduled = null;
     if (this.started) this.animation.destroy(this.engine);
@@ -131,26 +163,35 @@ export class Animator {
     });
   }
 
-  private async draw(): Promise<void> {
-    if (this.busy || this.destroyed) return;
+  private draw(): Promise<void> {
+    if (this.busy || this.destroyed) return Promise.resolve();
     this.busy = true;
-    try {
-      const touches = this.touches;
-      this.touches = [];
-      const image = this.animation.frame(this.engine, this.photo, touches);
-      this.engine.present(image, this.options.canvas);
-      await this.engine.done();
-      const refused = this.engine.takeError();
-      if (refused) throw new Error(refused.message);
-      this.frames++;
-      this.options.onFrame?.(this.fps());
-    } catch (err) {
-      // Stop rather than fail every frame; the view says so.
-      this.reasons.add('user');
-      this.options.onError?.(err);
-    } finally {
-      this.busy = false;
-    }
+    const work = (async () => {
+      try {
+        const touches = this.touches;
+        this.touches = [];
+        const image = this.animation.frame(this.engine, this.photo, touches);
+        this.lastImage = image;
+        this.engine.present(image, this.options.canvas);
+        this.options.onPresent?.();
+        await this.engine.done();
+        if (this.destroyed) return;
+        const refused = this.engine.takeError();
+        if (refused) throw new Error(refused.message);
+        this.frames++;
+        this.options.onFrame?.(this.fps());
+      } catch (err) {
+        if (this.destroyed) return;
+        // Stop rather than fail every frame; the view says so.
+        this.reasons.add('user');
+        this.options.onError?.(err);
+      } finally {
+        this.busy = false;
+        this.drawPromise = null;
+      }
+    })();
+    this.drawPromise = work;
+    return work;
   }
 
   // Frames per second over about the last second, while running.

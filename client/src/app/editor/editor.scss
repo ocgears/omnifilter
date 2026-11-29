@@ -8,27 +8,6 @@
   align-items: start;
 }
 
-@media (min-width: 860px) {
-  .workspace {
-    grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr);
-  }
-  .stage {
-    position: sticky;
-    top: calc(var(--header-height) + var(--gap));
-  }
-}
-
-// On phones the photo stays at the top while the filters scroll under it,
-// so the live preview stays in sight as the sliders move.
-@media (max-width: 859px) {
-  .stage.has-photo {
-    position: sticky;
-    top: var(--header-height);
-    z-index: 3;
-    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
-  }
-}
-
 .stage {
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -122,8 +101,9 @@ h2 {
   color: var(--muted);
 }
 
-// Preset looks: one swipeable row on phones, wrapping on wider screens.
-.chips {
+// Preset looks and animation modes: one swipeable row on phones, wrapping on wider screens.
+.chips,
+.modes {
   display: flex;
   gap: 0.5rem;
   overflow-x: auto;
@@ -133,14 +113,8 @@ h2 {
   -webkit-overflow-scrolling: touch;
 }
 
-@media (min-width: 860px) {
-  .chips {
-    flex-wrap: wrap;
-    overflow: visible;
-  }
-}
-
-.chip {
+.chip,
+.mode {
   flex: none;
   scroll-snap-align: start;
   border-radius: 999px;
@@ -167,7 +141,8 @@ h2 {
   background: var(--surface-2);
 }
 
-.chip[aria-pressed='true'] {
+.chip[aria-pressed='true'],
+.mode[aria-pressed='true'] {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
@@ -312,13 +287,6 @@ summary {
   border-top: 1px solid var(--border);
 }
 
-@media (min-width: 860px) {
-  .action-bar {
-    margin-inline: 0;
-    padding-inline: 0;
-  }
-}
-
 .device-info {
   margin: 0.5rem 0 0;
   font-size: 0.875rem;
@@ -407,22 +375,6 @@ summary {
   font-style: italic;
 }
 
-// On phones the photo fills the top of the screen, so the list comes up from
-// the bottom as a sheet, over the Transform bar.
-@media (max-width: 859px) {
-  .steps {
-    position: fixed;
-    top: auto;
-    left: var(--gutter);
-    right: var(--gutter);
-    bottom: calc(0.5rem + env(safe-area-inset-bottom));
-    z-index: 10;
-    width: auto;
-    max-height: 50vh;
-    box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.3);
-  }
-}
-
 // Guest mode, and photos from it waiting to be added to the account.
 .banner {
   display: flex;
@@ -462,12 +414,50 @@ summary {
   background: var(--surface-2);
 }
 
-@media (max-width: 859px) {
-  .preview .placeholder {
-    max-height: 34vh;
+.loading {
+  color: var(--muted);
+}
+
+@media (min-width: 860px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr);
+  }
+  .stage {
+    position: sticky;
+    top: calc(var(--header-height) + var(--gap));
+  }
+  .chips,
+  .modes {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .action-bar {
+    margin-inline: 0;
+    padding-inline: 0;
   }
 }
 
-.loading {
-  color: var(--muted);
+// On phones the photo stays at the top while the filters scroll under it,
+// and the history list rises as a sheet over the Transform bar.
+@media (max-width: 859px) {
+  .stage.has-photo {
+    position: sticky;
+    top: var(--header-height);
+    z-index: 3;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
+  }
+  .steps {
+    position: fixed;
+    top: auto;
+    left: var(--gutter);
+    right: var(--gutter);
+    bottom: calc(0.5rem + env(safe-area-inset-bottom));
+    z-index: 10;
+    width: auto;
+    max-height: 50vh;
+    box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.3);
+  }
+  .preview .placeholder {
+    max-height: 34vh;
+  }
 }

@@ -501,13 +501,20 @@ contentRouter.post('/transform', (req, res, next) => {
   });
 });
 
+// Client-only animated effects that can be frozen and kept via POST /import
+// with nonReproducible: true even though the server doesn't run them.
+const NON_REPRODUCIBLE_EFFECTS = new Set(['Water ripple', 'Reaction-diffusion']);
+
 // Saves a photo made elsewhere, with the filters it says it was made with:
 // one made before signing in (by /transform, kept in the browser), or one
 // the browser filtered on the visitor's own GPU. The photo is checked as one
 // saved without a filter is; the filters are only a description, so they're
 // checked to be real but not applied.
 contentRouter.post('/import', keepingPhoto, keeping(async (req, res) => {
-  const recipe = readRecipe(req.body);
+  const nonReproducible = Boolean(req.body.nonReproducible) || undefined;
+  const recipe = nonReproducible && NON_REPRODUCIBLE_EFFECTS.has(req.body.tOption) && req.body.stack === undefined ?
+    { tOption: req.body.tOption, tParams: undefined, tStack: [], layers: null } :
+    readRecipe(req.body);
   if (recipe.error) return res.status(400).json({ msg: recipe.error });
 
   const photo = await photoToKeep(req, res);
@@ -517,6 +524,7 @@ contentRouter.post('/import', keepingPhoto, keeping(async (req, res) => {
     tOption: recipe.tOption,
     tParams: recipe.tParams,
     tStack: recipe.tStack,
+    nonReproducible: nonReproducible,
     // When it was made, if that's believable.
     createdAt: made.getTime() > 0 && made <= new Date() ? made : new Date()
   });

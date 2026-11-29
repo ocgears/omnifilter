@@ -1,6 +1,6 @@
 # Plan: animated effects and faster painterly previews
 
-Status: in progress (step 1 `animate-core` merged in PR #150; steps 2–5 not yet built).
+Status: implemented (step 1 `animate-core` merged in PR #150; steps 2–5 `animate-rd`, `animate-ripple`, `animate-gif`, `fast-preview`, and editor UI/freeze/GIF/E2E integration built).
 
 ## 1. Faster painterly previews
 
