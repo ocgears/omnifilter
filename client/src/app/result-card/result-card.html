@@ -4,14 +4,18 @@
   <div class="about">
     <p class="label">{{ result().label }}</p>
     <p class="summary" role="status">{{ summary() }}</p>
-    <p class="parts">{{ parts() }}</p>
+    @if (parts(); as p) {
+      <p class="parts">{{ p }}</p>
+    }
     @if (result().ranAt; as at) {
       <p class="parts">
         Filtered at {{ at.width }}×{{ at.height }} to fit this GPU, then enlarged to
         {{ result().width }}×{{ result().height }}.
       </p>
     }
-    @if (keepNote(); as note) {
+    @if (isGif()) {
+      <p class="parts keep-note">Animated GIFs are saved directly to your device.</p>
+    } @else if (keepNote(); as note) {
       <p class="parts keep-note">{{ note }}</p>
     }
     @if (shareError(); as message) {
@@ -23,9 +27,11 @@
     @if (canShare) {
       <button type="button" (click)="share()">Share</button>
     }
-    <button type="button" (click)="keep.emit()" [disabled]="!canKeep() || keeping()">
-      {{ keepText() }}
-    </button>
+    @if (!isGif()) {
+      <button type="button" (click)="keep.emit()" [disabled]="!canKeep() || keeping()">
+        {{ keepText() }}
+      </button>
+    }
     <button type="button" (click)="discard.emit()" [disabled]="keeping()">Discard</button>
   </div>
 </section>

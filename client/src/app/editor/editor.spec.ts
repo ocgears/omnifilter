@@ -793,4 +793,121 @@ describe('Editor', () => {
       expect(drafts.saveStack).not.toHaveBeenCalled();
     });
   });
+
+  describe('slider scrubbing and live animations', () => {
+    it('tracks scrubbing while sliders move and clears it when settled', async () => {
+      await create();
+      editor.setFilter(0, 'blur');
+      const radius = FILTERS[0].params[0];
+      expect(editor.scrubbing()).toBe(false);
+      editor.setParam(0, radius, '6', false);
+      expect(editor.scrubbing()).toBe(true);
+      editor.setParam(0, radius, '6', true);
+      expect(editor.scrubbing()).toBe(false);
+
+      editor.setAmount(0, '50', false);
+      expect(editor.scrubbing()).toBe(true);
+      editor.finishScrub();
+      expect(editor.scrubbing()).toBe(false);
+
+      editor.setParam(0, radius, '7', false);
+      expect(editor.scrubbing()).toBe(true);
+      editor.undo();
+      expect(editor.scrubbing()).toBe(false);
+    });
+
+    it('hides animated effects when no GPU is available', async () => {
+      TestBed.overrideProvider(PreviewEngine, {
+        useValue: { get: vi.fn().mockResolvedValue(null) },
+      });
+      await create();
+      editor.source.set('data:image/png;base64,BB==');
+      await fixture.whenStable();
+      expect(editor.gpuAvailable()).toBe(false);
+      expect(el.querySelector('.animate-mode')).toBeNull();
+    });
+
+    it('shows Animate mode with a GPU and handles freeze and GIF results', async () => {
+      URL.createObjectURL = vi.fn(() => 'blob:anim');
+      URL.revokeObjectURL = vi.fn();
+      TestBed.overrideProvider(PreviewEngine, {
+        useValue: { get: vi.fn().mockResolvedValue({}) },
+      });
+      await create();
+      editor.source.set('data:image/png;base64,BB==');
+      await vi.waitFor(() => expect(editor.gpuAvailable()).toBe(true));
+      await fixture.whenStable();
+      expect(el.querySelector('.animate-mode')).not.toBeNull();
+
+      editor.setAnimationMode('rd');
+      await fixture.whenStable();
+      expect(editor.animationLabel()).toBe('Reaction-diffusion');
+      const firstFactory = editor.animationFactory();
+      editor.setRdStyle('maze');
+      editor.setRdColour('ink');
+      expect(editor.animationFactory()).not.toBe(firstFactory);
+
+      // Freeze Reaction-diffusion frame -> Keep sends nonReproducible: true.
+      const png = new Blob(['png'], { type: 'image/png' });
+      api.import.mockImplementation(async (p: Omit<Photo, '_id'>) => ({ ...p, _id: 'kept-rd' }));
+      editor.onAnimationFrozen({
+        file: png,
+        width: 320,
+        height: 240,
+        label: 'Reaction-diffusion',
+        device: 'Test GPU',
+      });
+      expect(editor.made()?.nonReproducible).toBe(true);
+      await editor.keepMade();
+      expect(api.import).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tOption: 'reaction_diffusion',
+          tParams: { style: 'maze', colour: 'ink' },
+          nonReproducible: true,
+        }),
+        png,
+      );
+
+      // Switch to Water ripple and freeze -> Keep sends Water ripple + nonReproducible: true.
+      api.import.mockClear();
+      editor.setAnimationMode('ripple');
+      expect(editor.animationLabel()).toBe('Water ripple');
+      editor.onAnimationFrozen({
+        file: png,
+        width: 320,
+        height: 240,
+        label: 'Water ripple',
+        device: 'Test GPU',
+      });
+      await editor.keepMade();
+      expect(api.import).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tOption: 'Water ripple',
+          nonReproducible: true,
+        }),
+        png,
+      );
+
+      // Recorded GIF goes to ResultCard and cannot be uploaded via Keep.
+      api.import.mockClear();
+      const gif = new Blob(['GIF89a'], { type: 'image/gif' });
+      editor.onAnimationRecorded({
+        blob: gif,
+        width: 320,
+        height: 240,
+        frameCount: 12,
+        durationMs: 1000,
+        encodeMs: 120,
+        label: 'Water ripple',
+      });
+      expect(editor.made()?.fileName).toMatch(/^omnifilter-water-ripple-.+\.gif$/);
+      expect(editor.made()?.gif?.frameCount).toBe(12);
+      await editor.keepMade();
+      expect(api.import).not.toHaveBeenCalled();
+      expect(guestPhotos.add).not.toHaveBeenCalled();
+
+      editor.clearPhoto();
+      expect(editor.animationMode()).toBe('off');
+    });
+  });
 });

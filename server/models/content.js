@@ -12,6 +12,9 @@ var contentSchema = new mongoose.Schema({
     amount: Number,
     blend: String
   }],
+  // Set for kept frames whose exact pixels can't be replayed by the server
+  // (e.g. a frozen frame from an interactive animated effect).
+  nonReproducible: { type: Boolean, default: undefined },
   // The photo (lib/image_codec.js toStored): its bytes and their type
   // (image/jpeg, ...), its size, and a small copy for the gallery, as a WebP
   // data URL. GET /content/:id sends the photo itself.

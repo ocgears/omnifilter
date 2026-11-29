@@ -50,6 +50,27 @@ describe('PhotoApi', () => {
     expect((await done)._id).toBe('p1');
   });
 
+  it('includes nonReproducible in the recipe header when set', async () => {
+    const file = new Blob(['png bytes'], { type: 'image/png' });
+    const done = api.import(
+      {
+        tOption: 'Water ripple',
+        nonReproducible: true,
+        createdAt: '2026-10-17T00:00:00.000Z',
+      },
+      file,
+    );
+    await new Promise((resolve) => setTimeout(resolve));
+    const req = http.expectOne('http://api/import');
+    expect(JSON.parse(req.request.headers.get('Omnifilter-Recipe')!)).toEqual({
+      createdAt: '2026-10-17T00:00:00.000Z',
+      nonReproducible: true,
+      tOption: 'Water ripple',
+    });
+    req.flush({ _id: 'p2', nonReproducible: true });
+    expect((await done).nonReproducible).toBe(true);
+  });
+
   it("gives back a photo kept in this browser from its own file, and keeps the server's", async () => {
     const file = new Blob(['png'], { type: 'image/png' });
     expect(await api.file({ _id: 'local-1', file })).toBe(file);

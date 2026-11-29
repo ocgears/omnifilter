@@ -56,7 +56,7 @@
                   Share
                 </button>
               }
-              @if (photo.tOption || photo.tStack?.length) {
+              @if (!photo.nonReproducible && (photo.tOption || photo.tStack?.length)) {
                 <button
                   type="button"
                   (click)="reuse.emit(photo)"

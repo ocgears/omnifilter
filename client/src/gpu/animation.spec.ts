@@ -11,6 +11,7 @@ function fakeEngine() {
     error: null as { message: string } | null,
     preparePipelines: vi.fn(async () => {}),
     present: vi.fn((image: EngineImage) => engine.presented.push(image)),
+    readPixels: vi.fn(async (image: EngineImage) => new Uint8Array(image.width * image.height * 4)),
     done: vi.fn(() => (hold ? new Promise<void>((r) => (release = r)) : Promise.resolve())),
     takeError: () => {
       const e = engine.error;
@@ -71,6 +72,7 @@ function setup() {
   const anim = fakeAnimation();
   const frames = fakeFrames();
   let time = 0;
+  const onPresent = vi.fn();
   const onFrame = vi.fn();
   const onError = vi.fn();
   const animator = new Animator(
@@ -82,11 +84,12 @@ function setup() {
       requestFrame: frames.requestFrame,
       cancelFrame: frames.cancelFrame,
       now: () => (time += 16),
+      onPresent,
       onFrame,
       onError,
     },
   );
-  return { engine, anim, frames, animator, onFrame, onError };
+  return { engine, anim, frames, animator, onPresent, onFrame, onError };
 }
 
 describe('Animator', () => {
@@ -186,5 +189,23 @@ describe('Animator', () => {
     await started;
     expect(anim.start).not.toHaveBeenCalled();
     expect(anim.destroy).not.toHaveBeenCalled();
+  });
+
+  it('invokes onPresent before done() and reads/presents the current image', async () => {
+    const { engine, animator, onPresent } = setup();
+    engine.hold(true);
+    const started = animator.start();
+    for (let n = 0; n < 5; n++) await Promise.resolve();
+    expect(onPresent).toHaveBeenCalledTimes(1);
+    expect(animator.presentCurrent()).toBe(true);
+    expect(engine.present).toHaveBeenCalledTimes(2);
+    const snap = await animator.readCurrentPixels();
+    expect(snap).toEqual({ rgba: new Uint8Array(4 * 3 * 4), width: 4, height: 3 });
+    engine.hold(false);
+    engine.finish();
+    await started;
+    animator.destroy();
+    expect(animator.presentCurrent()).toBe(false);
+    expect(await animator.readCurrentPixels()).toBeNull();
   });
 });

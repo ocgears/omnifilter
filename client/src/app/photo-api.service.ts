@@ -75,6 +75,7 @@ export class PhotoApi {
   async import(photo: Omit<Photo, '_id'>, file?: Blob): Promise<Photo> {
     const recipe = {
       createdAt: photo.createdAt,
+      ...(photo.nonReproducible ? { nonReproducible: true } : {}),
       ...(photo.tStack?.length
         ? {
             stack: photo.tStack.map((l) => ({

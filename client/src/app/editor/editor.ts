@@ -31,7 +31,9 @@ import {
 } from '../models';
 import type { MadeOnDevice } from '../result-card/result-card';
 import { ResultCard } from '../result-card/result-card';
+import type { Animation } from '../../gpu';
 import { PhotoApi, photoFile } from '../photo-api.service';
+import { AnimationView, FrozenFrame, RecordedGif } from './animation-view';
 import { cameraSupported } from './camera-support';
 import { LiveCamera } from './live-camera';
 import { LivePreview } from './live-preview';
@@ -105,9 +107,22 @@ const THUMB_SIZE = 160;
 // filters the photo at full size on this device's GPU instead, in a Web
 // Worker; the result is offered to save or share, and kept on the server
 // (or, for a guest, in this browser) only if asked, up to the server's limit.
+export type AnimationMode = 'off' | 'rd' | 'ripple';
+export type RdStyleOption = 'coral' | 'maze' | 'spots' | 'worms';
+export type RdColourOption = 'photo' | 'ink';
+
 @Component({
   selector: 'of-editor',
-  imports: [Alerts, Gallery, ImageDataCanvas, LiveCamera, LivePreview, ResultCard, RouterLink],
+  imports: [
+    Alerts,
+    AnimationView,
+    Gallery,
+    ImageDataCanvas,
+    LiveCamera,
+    LivePreview,
+    ResultCard,
+    RouterLink,
+  ],
   templateUrl: './editor.html',
   styleUrl: './editor.scss',
   host: {
@@ -205,6 +220,52 @@ export class Editor {
   readonly sourceName = signal('');
   readonly dragging = signal(false);
   readonly transforming = signal(false);
+  // True while the user is dragging a filter slider, so LivePreview renders
+  // fast drafts until the slider settles.
+  readonly scrubbing = signal(false);
+  // Whether this browser actually initialized a GPU preview engine (hides
+  // client-only animated effects when no GPU is available).
+  readonly gpuAvailable = signal(false);
+  readonly animationMode = signal<AnimationMode>('off');
+  readonly rdStyle = signal<RdStyleOption>('coral');
+  readonly rdColour = signal<RdColourOption>('photo');
+  readonly rdStyles: readonly { value: RdStyleOption; label: string }[] = [
+    { value: 'coral', label: 'Coral' },
+    { value: 'maze', label: 'Maze' },
+    { value: 'spots', label: 'Spots' },
+    { value: 'worms', label: 'Worms' },
+  ];
+  readonly rdColours: readonly { value: RdColourOption; label: string }[] = [
+    { value: 'photo', label: 'Photo through pattern' },
+    { value: 'ink', label: 'Ink on paper' },
+  ];
+  readonly animationLabel = computed(() =>
+    this.animationMode() === 'rd' ? 'Reaction-diffusion' : 'Water ripple',
+  );
+  readonly animationFactory = computed<() => Promise<Animation>>(() => {
+    const mode = this.animationMode();
+    const style = this.rdStyle();
+    const colour = this.rdColour();
+    return async () => {
+      const gpu = (await import('../../gpu')) as {
+        ReactionDiffusionAnimation?: new (opts?: {
+          style?: RdStyleOption;
+          colour?: RdColourOption;
+        }) => Animation;
+        RippleAnimation?: new () => Animation;
+      };
+      if (mode === 'rd') {
+        if (!gpu.ReactionDiffusionAnimation) {
+          throw new Error('Reaction-diffusion animation is not available.');
+        }
+        return new gpu.ReactionDiffusionAnimation({ style, colour });
+      }
+      if (!gpu.RippleAnimation) {
+        throw new Error('Water ripple animation is not available.');
+      }
+      return new gpu.RippleAnimation();
+    };
+  });
   // The live camera (where the browser can open one).
   readonly camera = cameraSupported();
   readonly cameraOn = signal(false);
@@ -264,6 +325,8 @@ export class Editor {
         this.discardMade();
         this.source.set(null);
         this.sourceName.set('');
+        this.animationMode.set('off');
+        this.scrubbing.set(false);
         clearPreviewCache();
         this.photos.set([]);
         this.waitingPhotos.set([]);
@@ -308,6 +371,17 @@ export class Editor {
       const loaded = this.filtersLoaded();
       const modes = this.blendModeNames();
       untracked(() => this.renderThumbnails(source, presets, loaded, modes));
+    });
+    // Check whether this browser has a working GPU once a photo is loaded so
+    // animated effects are offered only where the GPU can run them.
+    effect(() => {
+      if (!this.source()) return;
+      untracked(() => {
+        this.previewEngine.get().then(
+          (engine) => this.gpuAvailable.set(!!engine),
+          () => this.gpuAvailable.set(false),
+        );
+      });
     });
   }
 
@@ -567,6 +641,7 @@ export class Editor {
   }
 
   private show(state: StackState): void {
+    this.scrubbing.set(false);
     this.layers.set(state.layers);
     this.selectedPreset.set(state.preset);
   }
@@ -657,6 +732,7 @@ export class Editor {
   async usePhoto(file: File | null | undefined): Promise<void> {
     if (!file) return;
     try {
+      this.scrubbing.set(false);
       this.source.set(await readPhoto(file));
       this.sourceName.set(file.name);
       this.savePhotoDraft();
@@ -702,6 +778,7 @@ export class Editor {
 
   // A photo taken with the live camera.
   useCapture(dataUrl: string): void {
+    this.scrubbing.set(false);
     this.source.set(dataUrl);
     this.sourceName.set('Camera photo');
     this.cameraOn.set(false);
@@ -733,11 +810,86 @@ export class Editor {
   }
 
   clearPhoto(): void {
+    this.scrubbing.set(false);
+    this.animationMode.set('off');
     this.source.set(null);
     this.sourceName.set('');
     clearPreviewCache();
     this.savePhotoDraft();
     refocus(this.injector, ['#file']);
+  }
+
+  // ---- live animations ----
+
+  setAnimationMode(mode: AnimationMode): void {
+    if (mode === this.animationMode()) return;
+    this.scrubbing.set(false);
+    this.animationMode.set(mode);
+  }
+
+  setRdStyle(value: string): void {
+    if (this.rdStyles.some((s) => s.value === value)) {
+      this.rdStyle.set(value as RdStyleOption);
+    }
+  }
+
+  setRdColour(value: string): void {
+    if (this.rdColours.some((c) => c.value === value)) {
+      this.rdColour.set(value as RdColourOption);
+    }
+  }
+
+  onAnimationFrozen(frame: FrozenFrame): void {
+    this.discardMade();
+    const isRd = this.animationMode() === 'rd';
+    this.madeRecipe = isRd
+      ? {
+          tOption: 'reaction_diffusion',
+          tParams: { style: this.rdStyle(), colour: this.rdColour() },
+          tStack: [],
+          nonReproducible: true,
+          createdAt: new Date().toISOString(),
+        }
+      : {
+          tOption: 'Water ripple',
+          tStack: [],
+          nonReproducible: true,
+          createdAt: new Date().toISOString(),
+        };
+    this.made.set({
+      file: frame.file,
+      width: frame.width,
+      height: frame.height,
+      device: frame.device || undefined,
+      url: URL.createObjectURL(frame.file),
+      label: frame.label,
+      fileName: downloadName(frame.label, {
+        _id: Date.now().toString(36),
+        mime: frame.file.type || 'image/png',
+      }),
+      nonReproducible: true,
+    });
+  }
+
+  onAnimationRecorded(gif: RecordedGif): void {
+    this.discardMade();
+    this.madeRecipe = null;
+    this.made.set({
+      file: gif.blob,
+      width: gif.width,
+      height: gif.height,
+      url: URL.createObjectURL(gif.blob),
+      label: gif.label,
+      fileName: downloadName(gif.label, {
+        _id: Date.now().toString(36),
+        mime: 'image/gif',
+      }),
+      gif: {
+        frameCount: gif.frameCount,
+        durationMs: gif.durationMs,
+        encodeMs: gif.encodeMs,
+      },
+    });
   }
 
   // ---- presets and layers ----
@@ -758,6 +910,7 @@ export class Editor {
 
   // Replaces the layers with a preset's, which can then be adjusted.
   applyPreset(preset: Preset | null): void {
+    this.scrubbing.set(false);
     if (!preset) {
       this.selectedPreset.set(null);
       this.commit('Build your own');
@@ -777,6 +930,8 @@ export class Editor {
   useSettings(photo: Photo): void {
     const layers = layersFromPhoto(this.filters(), photo).slice(0, this.maxLayers());
     if (!layers.length) return;
+    this.scrubbing.set(false);
+    this.animationMode.set('off');
     this.layers.set(layers);
     this.selectedPreset.set(null);
     this.commit('Settings from a saved photo');
@@ -804,6 +959,7 @@ export class Editor {
 
   // Each filter starts from its default settings.
   setFilter(index: number, name: string): void {
+    this.scrubbing.set(false);
     const tOption = name || null;
     this.updateLayer(index, (l) => ({ ...l, tOption, params: paramsFor(this.filters(), tOption) }));
     this.commit('Layer ' + (index + 1) + ': ' + filterLabel(this.filters(), tOption));
@@ -812,6 +968,7 @@ export class Editor {
   // Sliders change the stack as they move (for the live preview) with
   // done = false, and are recorded as an edit when let go.
   setParam(index: number, param: FilterParam, raw: string, done = true): void {
+    this.scrubbing.set(!done);
     const value = param.type === 'range' ? Number(raw) : raw;
     this.updateLayer(index, (l) => {
       const nextParams: ParamValues = { ...l.params, [param.name]: value };
@@ -828,6 +985,10 @@ export class Editor {
       this.layerName(index) + ': ' + param.label + ' ' + shown,
       'param:' + index + ':' + param.name,
     );
+  }
+
+  finishScrub(): void {
+    this.scrubbing.set(false);
   }
 
   isFractalMoved(layer: Layer): boolean {
@@ -858,6 +1019,7 @@ export class Editor {
   }
 
   setAmount(index: number, raw: string, done = true): void {
+    this.scrubbing.set(!done);
     this.updateLayer(index, (l) => ({ ...l, amount: Number(raw) }));
     if (done) this.commit(this.layerName(index) + ': strength ' + raw + '%', 'amount:' + index);
   }
@@ -873,12 +1035,14 @@ export class Editor {
 
   addLayer(): void {
     if (this.layers().length >= this.maxLayers()) return;
+    this.scrubbing.set(false);
     this.layers.update((layers) => [...layers, newLayer()]);
     this.selectedPreset.set(null);
     this.commit('Added a layer');
   }
 
   removeLayer(index: number): void {
+    this.scrubbing.set(false);
     const name = this.layerName(index);
     this.layers.update((layers) => {
       const rest = layers.filter((_, i) => i !== index);
@@ -897,6 +1061,7 @@ export class Editor {
     const to = index + by;
     const layers = [...this.layers()];
     if (to < 0 || to >= layers.length) return;
+    this.scrubbing.set(false);
     const name = this.layerName(index);
     const [layer] = layers.splice(index, 1);
     layers.splice(to, 0, layer);
@@ -913,6 +1078,7 @@ export class Editor {
   // ---- transforming ----
 
   async transform(): Promise<void> {
+    this.scrubbing.set(false);
     const source = this.source();
     if (!source) {
       this.addError('Choose a photo first.');
@@ -985,13 +1151,13 @@ export class Editor {
       );
       const photo = madePhoto(transformRequest('', layers));
       const label = photoLabel(this.filters(), { ...photo, _id: '' });
+      this.madeRecipe = photo;
       this.made.set({
         ...result,
         url: URL.createObjectURL(result.file),
         label,
         fileName: downloadName(label, { _id: Date.now().toString(36), mime: result.file.type }),
       });
-      this.madeLayers = layers;
     } catch (err) {
       if (!(err instanceof DeviceTransformError)) {
         this.addError('Could not filter the photo on this device.');
@@ -1003,8 +1169,8 @@ export class Editor {
     }
   }
 
-  // The stack the photo in this.made was made with.
-  private madeLayers: Layer[] = [];
+  // The recipe for the photo currently held in this.made (filter stack or frozen animation frame).
+  private madeRecipe: Omit<Photo, '_id'> | null = null;
 
   cancelTransform(): void {
     this.deviceTransform.cancel();
@@ -1023,7 +1189,7 @@ export class Editor {
   // checks the photo, and the limit), otherwise in this browser.
   async keepMade(): Promise<void> {
     const made = this.made();
-    if (!made || this.keeping()) return;
+    if (!made || this.keeping() || made.file.type === 'image/gif' || made.gif) return;
     if (!this.roomToKeep()) {
       this.addError(this.fullMessage());
       return;
@@ -1039,7 +1205,7 @@ export class Editor {
         this.addError('This photo is too large to keep on the server. Save it instead.');
         return;
       }
-      const photo = madePhoto(transformRequest('', this.madeLayers));
+      const photo = this.madeRecipe ?? madePhoto(transformRequest('', []));
       const kept = signedIn
         ? await this.api.import(photo, file)
         : await this.guestStore.add({
@@ -1055,7 +1221,10 @@ export class Editor {
       this.latestId.set(kept._id);
       this.discardMade();
       this.announce('Kept. It is first in your photos.');
-      refocus(this.injector, ['#transform']);
+      refocus(
+        this.injector,
+        this.animationMode() !== 'off' ? ['.animate-mode button', 'main'] : ['#transform'],
+      );
     } catch (err) {
       this.addError(errorMessage(err, 'Could not keep the photo.'));
     } finally {
@@ -1074,12 +1243,16 @@ export class Editor {
     const made = this.made();
     if (made) URL.revokeObjectURL(made.url);
     this.made.set(null);
+    this.madeRecipe = null;
   }
 
   // Discard on the result card.
   onDiscard(): void {
     this.discardMade();
-    refocus(this.injector, ['#transform']);
+    refocus(
+      this.injector,
+      this.animationMode() !== 'off' ? ['.animate-mode button', 'main'] : ['#transform'],
+    );
   }
 
   // Cleared first, so the same words twice are read out twice.

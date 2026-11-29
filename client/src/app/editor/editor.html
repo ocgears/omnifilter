@@ -78,15 +78,30 @@
       }
     } @else if (source(); as src) {
       <figure class="preview" tabindex="-1" [attr.aria-label]="'Your photo: ' + sourceName()">
-        @defer (on immediate) {
-          <of-live-preview
-            [source]="src"
-            [layers]="layers()"
-            [blendModes]="blendModeNames()"
-            [paused]="transforming() && onDevice()"
-          />
-        } @placeholder {
-          <img class="placeholder" [src]="src" alt="Your photo" />
+        @if (animationMode() !== 'off') {
+          @defer (on immediate) {
+            <of-animation-view
+              [source]="src"
+              [animation]="animationFactory()"
+              [label]="animationLabel()"
+              [paused]="transforming() && onDevice()"
+              (frozen)="onAnimationFrozen($event)"
+              (recorded)="onAnimationRecorded($event)"
+            />
+          } @placeholder {
+            <img class="placeholder" [src]="src" alt="Your photo" />
+          }
+        } @else {
+          @defer (on immediate) {
+            <of-live-preview
+              [source]="src"
+              [layers]="layers()"
+              [blendModes]="blendModeNames()"
+              [paused]="transforming() && onDevice()"
+            />
+          } @placeholder {
+            <img class="placeholder" [src]="src" alt="Your photo" />
+          }
         }
         <figcaption>
           <span class="file-name">{{ sourceName() }}</span>
@@ -123,353 +138,437 @@
   </section>
 
   <section class="controls" aria-label="Filters">
-    @if (presets().length) {
-      <h2>Looks</h2>
-      <div
-        class="chips"
-        [class.looks]="thumbnails().size > 0"
-        role="group"
-        aria-label="Preset looks"
-      >
-        <button
-          type="button"
-          class="chip"
-          [attr.aria-pressed]="!selectedPreset()"
-          (click)="applyPreset(null)"
-        >
-          @if (thumbnails().size) {
-            <canvas class="thumb" [ofImageData]="thumbnails().get('')" aria-hidden="true"></canvas>
-          }
-          <span>Build your own</span>
-        </button>
-        @for (p of presets(); track p.name) {
+    @if (source() && gpuAvailable()) {
+      <div class="animate-mode">
+        <h2>Animate</h2>
+        <div class="chips" role="group" aria-label="Live animation">
           <button
             type="button"
             class="chip"
-            [attr.aria-pressed]="selectedPreset() === p.name"
-            [disabled]="missing(p).length > 0"
-            [attr.title]="missing(p).length ? 'Not available on this server' : null"
-            (click)="applyPreset(p)"
+            [attr.aria-pressed]="animationMode() === 'off'"
+            (click)="setAnimationMode('off')"
+          >
+            Off (Filters)
+          </button>
+          <button
+            type="button"
+            class="chip"
+            [attr.aria-pressed]="animationMode() === 'rd'"
+            (click)="setAnimationMode('rd')"
+          >
+            Reaction-diffusion
+          </button>
+          <button
+            type="button"
+            class="chip"
+            [attr.aria-pressed]="animationMode() === 'ripple'"
+            (click)="setAnimationMode('ripple')"
+          >
+            Water ripple
+          </button>
+        </div>
+        @if (animationMode() === 'rd') {
+          <div class="layer">
+            <p class="description">
+              Gray-Scott chemical patterns stepped live on your GPU. Drag across the photo to seed
+              growth.
+            </p>
+            <div class="params">
+              <label class="param">
+                <span class="param-label">Pattern</span>
+                <select #rdStyleSelect (change)="setRdStyle(rdStyleSelect.value)">
+                  @for (o of rdStyles; track o.value) {
+                    <option [value]="o.value" [selected]="rdStyle() === o.value">
+                      {{ o.label }}
+                    </option>
+                  }
+                </select>
+              </label>
+              <label class="param">
+                <span class="param-label">Colour</span>
+                <select #rdColourSelect (change)="setRdColour(rdColourSelect.value)">
+                  @for (o of rdColours; track o.value) {
+                    <option [value]="o.value" [selected]="rdColour() === o.value">
+                      {{ o.label }}
+                    </option>
+                  }
+                </select>
+              </label>
+            </div>
+          </div>
+        } @else if (animationMode() === 'ripple') {
+          <p class="description">
+            Tap or drag across the photo to drop ripples that refract the image live on your GPU.
+          </p>
+        }
+      </div>
+    }
+
+    <div [hidden]="animationMode() !== 'off'">
+      @if (presets().length) {
+        <h2>Looks</h2>
+        <div
+          class="chips"
+          [class.looks]="thumbnails().size > 0"
+          role="group"
+          aria-label="Preset looks"
+        >
+          <button
+            type="button"
+            class="chip"
+            [attr.aria-pressed]="!selectedPreset()"
+            (click)="applyPreset(null)"
           >
             @if (thumbnails().size) {
               <canvas
                 class="thumb"
-                [ofImageData]="thumbnails().get(p.name)"
+                [ofImageData]="thumbnails().get('')"
                 aria-hidden="true"
               ></canvas>
             }
-            <span>{{ p.label }}</span>
+            <span>Build your own</span>
           </button>
+          @for (p of presets(); track p.name) {
+            <button
+              type="button"
+              class="chip"
+              [attr.aria-pressed]="selectedPreset() === p.name"
+              [disabled]="missing(p).length > 0"
+              [attr.title]="missing(p).length ? 'Not available on this server' : null"
+              (click)="applyPreset(p)"
+            >
+              @if (thumbnails().size) {
+                <canvas
+                  class="thumb"
+                  [ofImageData]="thumbnails().get(p.name)"
+                  aria-hidden="true"
+                ></canvas>
+              }
+              <span>{{ p.label }}</span>
+            </button>
+          }
+        </div>
+        @if (preset(); as p) {
+          <p class="description">{{ p.description }}</p>
         }
-      </div>
-      @if (preset(); as p) {
-        <p class="description">{{ p.description }}</p>
       }
-    }
 
-    <div class="filters-head">
-      <h2>Filters</h2>
-      <div class="history-bar" role="group" aria-label="Undo and history">
-        <button
-          type="button"
-          class="icon-button"
-          id="undo"
-          (click)="undo()"
-          [disabled]="!history.canUndo()"
-          [attr.aria-label]="history.canUndo() ? 'Undo ' + history.current().label : 'Undo'"
-          title="Undo (Ctrl+Z)"
-        >
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            <path
-              fill="currentColor"
-              d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"
-            />
-          </svg>
-        </button>
-        <button
-          type="button"
-          class="icon-button"
-          id="redo"
-          (click)="redo()"
-          [disabled]="!history.canRedo()"
-          [attr.aria-label]="
-            history.canRedo() ? 'Redo ' + history.steps()[history.index() + 1].label : 'Redo'
-          "
-          title="Redo (Ctrl+Shift+Z)"
-        >
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            <path
-              fill="currentColor"
-              d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.05-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"
-            />
-          </svg>
-        </button>
-        <details class="history" #historyMenu>
-          <summary>History</summary>
-          <ol class="steps">
-            @for (step of history.steps(); track $index; let i = $index) {
-              <li>
+      <div class="filters-head">
+        <h2>Filters</h2>
+        <div class="history-bar" role="group" aria-label="Undo and history">
+          <button
+            type="button"
+            class="icon-button"
+            id="undo"
+            (click)="undo()"
+            [disabled]="!history.canUndo()"
+            [attr.aria-label]="history.canUndo() ? 'Undo ' + history.current().label : 'Undo'"
+            title="Undo (Ctrl+Z)"
+          >
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"
+              />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-button"
+            id="redo"
+            (click)="redo()"
+            [disabled]="!history.canRedo()"
+            [attr.aria-label]="
+              history.canRedo() ? 'Redo ' + history.steps()[history.index() + 1].label : 'Redo'
+            "
+            title="Redo (Ctrl+Shift+Z)"
+          >
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.05-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"
+              />
+            </svg>
+          </button>
+          <details class="history" #historyMenu>
+            <summary>History</summary>
+            <ol class="steps">
+              @for (step of history.steps(); track $index; let i = $index) {
+                <li>
+                  <button
+                    type="button"
+                    [class.undone]="i > history.index()"
+                    [attr.aria-current]="i === history.index() ? 'step' : null"
+                    (click)="goTo(i)"
+                  >
+                    {{ step.label }}
+                  </button>
+                </li>
+              }
+            </ol>
+          </details>
+        </div>
+      </div>
+      <ol class="layers">
+        @for (layer of layers(); track $index; let i = $index, first = $first, last = $last) {
+          <li class="layer">
+            <div class="layer-header">
+              <span class="layer-number" aria-hidden="true">{{ i + 1 }}</span>
+              <label class="visually-hidden" [for]="'filter-' + i">Filter {{ i + 1 }}</label>
+              <select
+                #filterSelect
+                [id]="'filter-' + i"
+                (change)="setFilter(i, filterSelect.value)"
+              >
+                <option value="" [selected]="!layer.tOption">None (save the original)</option>
+                @for (g of filterGroups(); track g.group) {
+                  <optgroup [label]="g.group">
+                    @for (f of g.filters; track f.name) {
+                      <option [value]="f.name" [selected]="layer.tOption === f.name">
+                        {{ f.label }}
+                      </option>
+                    }
+                  </optgroup>
+                }
+              </select>
+              @if (layers().length > 1) {
                 <button
                   type="button"
-                  [class.undone]="i > history.index()"
-                  [attr.aria-current]="i === history.index() ? 'step' : null"
-                  (click)="goTo(i)"
+                  class="icon-button move-up"
+                  (click)="moveLayer(i, -1)"
+                  [disabled]="first"
+                  aria-label="Move filter up"
+                  title="Move up"
                 >
-                  {{ step.label }}
+                  &uarr;
                 </button>
-              </li>
-            }
-          </ol>
-        </details>
-      </div>
-    </div>
-    <ol class="layers">
-      @for (layer of layers(); track $index; let i = $index, first = $first, last = $last) {
-        <li class="layer">
-          <div class="layer-header">
-            <span class="layer-number" aria-hidden="true">{{ i + 1 }}</span>
-            <label class="visually-hidden" [for]="'filter-' + i">Filter {{ i + 1 }}</label>
-            <select #filterSelect [id]="'filter-' + i" (change)="setFilter(i, filterSelect.value)">
-              <option value="" [selected]="!layer.tOption">None (save the original)</option>
-              @for (g of filterGroups(); track g.group) {
-                <optgroup [label]="g.group">
-                  @for (f of g.filters; track f.name) {
-                    <option [value]="f.name" [selected]="layer.tOption === f.name">
-                      {{ f.label }}
-                    </option>
-                  }
-                </optgroup>
+                <button
+                  type="button"
+                  class="icon-button move-down"
+                  (click)="moveLayer(i, 1)"
+                  [disabled]="last"
+                  aria-label="Move filter down"
+                  title="Move down"
+                >
+                  &darr;
+                </button>
               }
-            </select>
-            @if (layers().length > 1) {
-              <button
-                type="button"
-                class="icon-button move-up"
-                (click)="moveLayer(i, -1)"
-                [disabled]="first"
-                aria-label="Move filter up"
-                title="Move up"
-              >
-                &uarr;
-              </button>
-              <button
-                type="button"
-                class="icon-button move-down"
-                (click)="moveLayer(i, 1)"
-                [disabled]="last"
-                aria-label="Move filter down"
-                title="Move down"
-              >
-                &darr;
-              </button>
-            }
-            @if (layers().length > 1 || layer.tOption) {
-              <button
-                type="button"
-                class="icon-button"
-                (click)="removeLayer(i)"
-                aria-label="Remove filter"
-                title="Remove"
-              >
-                &times;
-              </button>
-            }
-          </div>
-
-          @if (filterOf(layer); as filter) {
-            @if (filter.description) {
-              <p class="description">{{ filter.description }}</p>
-            }
-            <div class="params">
-              @for (p of filter.params; track p.name) {
-                <label class="param">
-                  <span class="param-label">{{ p.label }}</span>
-                  @if (p.type === 'range') {
-                    <input
-                      #paramRange
-                      type="range"
-                      [min]="p.min"
-                      [max]="p.max"
-                      [step]="p.step"
-                      [value]="layer.params[p.name]"
-                      (input)="setParam(i, p, paramRange.value, false)"
-                      (change)="setParam(i, p, paramRange.value)"
-                    />
-                    <output>{{ layer.params[p.name] }}</output>
-                  } @else {
-                    <select #paramSelect (change)="setParam(i, p, paramSelect.value)">
-                      @for (o of p.options; track o.value) {
-                        <option [value]="o.value" [selected]="layer.params[p.name] === o.value">
-                          {{ o.label }}
-                        </option>
-                      }
-                    </select>
-                  }
-                </label>
+              @if (layers().length > 1 || layer.tOption) {
+                <button
+                  type="button"
+                  class="icon-button"
+                  (click)="removeLayer(i)"
+                  aria-label="Remove filter"
+                  title="Remove"
+                >
+                  &times;
+                </button>
               }
             </div>
 
-            @if (layer.tOption === 'fractal') {
-              <div class="fractal-nav" role="group" aria-label="Fractal navigation">
-                <div class="fractal-nav-row">
-                  <button
-                    type="button"
-                    class="fractal-pan-left"
-                    (click)="moveFractal(i, -1, 0, 'left')"
-                    aria-label="Move fractal left"
-                  >
-                    &larr; Left
-                  </button>
-                  <button
-                    type="button"
-                    class="fractal-pan-up"
-                    (click)="moveFractal(i, 0, -1, 'up')"
-                    aria-label="Move fractal up"
-                  >
-                    &uarr; Up
-                  </button>
-                  <button
-                    type="button"
-                    class="fractal-pan-down"
-                    (click)="moveFractal(i, 0, 1, 'down')"
-                    aria-label="Move fractal down"
-                  >
-                    &darr; Down
-                  </button>
-                  <button
-                    type="button"
-                    class="fractal-pan-right"
-                    (click)="moveFractal(i, 1, 0, 'right')"
-                    aria-label="Move fractal right"
-                  >
-                    Right &rarr;
-                  </button>
-                </div>
-                <div class="fractal-nav-row">
-                  <button
-                    type="button"
-                    class="fractal-zoom-in"
-                    (click)="stepFractalZoom(i, 0.5)"
-                    aria-label="Zoom in fractal"
-                  >
-                    + Zoom in
-                  </button>
-                  <button
-                    type="button"
-                    class="fractal-zoom-out"
-                    (click)="stepFractalZoom(i, -0.5)"
-                    aria-label="Zoom out fractal"
-                  >
-                    &minus; Zoom out
-                  </button>
-                  <button
-                    type="button"
-                    class="fractal-snap"
-                    (click)="snapFractal(i)"
-                    title="Find the nearest fractal boundary when lost"
-                  >
-                    Snap to edge
-                  </button>
-                  <button
-                    type="button"
-                    class="fractal-reset"
-                    (click)="resetFractal(i)"
-                    [disabled]="!isFractalMoved(layer)"
-                  >
-                    Reset view
-                  </button>
-                </div>
+            @if (filterOf(layer); as filter) {
+              @if (filter.description) {
+                <p class="description">{{ filter.description }}</p>
+              }
+              <div class="params">
+                @for (p of filter.params; track p.name) {
+                  <label class="param">
+                    <span class="param-label">{{ p.label }}</span>
+                    @if (p.type === 'range') {
+                      <input
+                        #paramRange
+                        type="range"
+                        [min]="p.min"
+                        [max]="p.max"
+                        [step]="p.step"
+                        [value]="layer.params[p.name]"
+                        (input)="setParam(i, p, paramRange.value, false)"
+                        (change)="setParam(i, p, paramRange.value)"
+                        (pointerup)="finishScrub()"
+                        (pointercancel)="finishScrub()"
+                        (keyup)="finishScrub()"
+                        (blur)="finishScrub()"
+                      />
+                      <output>{{ layer.params[p.name] }}</output>
+                    } @else {
+                      <select #paramSelect (change)="setParam(i, p, paramSelect.value)">
+                        @for (o of p.options; track o.value) {
+                          <option [value]="o.value" [selected]="layer.params[p.name] === o.value">
+                            {{ o.label }}
+                          </option>
+                        }
+                      </select>
+                    }
+                  </label>
+                }
               </div>
-            }
 
-            @if (blendModes().length) {
-              <details class="mix" [open]="layer.amount < 100 || layer.blend !== 'normal'">
-                <summary>Layer mix: {{ blendLabel(layer.blend) }}, {{ layer.amount }}%</summary>
-                <div class="params">
-                  <label class="param">
-                    <span class="param-label">Layer amount</span>
-                    <input
-                      #amountRange
-                      type="range"
-                      min="0"
-                      max="100"
-                      step="1"
-                      [value]="layer.amount"
-                      (input)="setAmount(i, amountRange.value, false)"
-                      (change)="setAmount(i, amountRange.value)"
-                    />
-                    <output>{{ layer.amount }}%</output>
-                  </label>
-                  <label class="param">
-                    <span class="param-label">Blend mode</span>
-                    <select #blendSelect (change)="setBlend(i, blendSelect.value)">
-                      @for (o of blendModes(); track o.value) {
-                        <option [value]="o.value" [selected]="layer.blend === o.value">
-                          {{ o.label }}
-                        </option>
-                      }
-                    </select>
-                  </label>
+              @if (layer.tOption === 'fractal') {
+                <div class="fractal-nav" role="group" aria-label="Fractal navigation">
+                  <div class="fractal-nav-row">
+                    <button
+                      type="button"
+                      class="fractal-pan-left"
+                      (click)="moveFractal(i, -1, 0, 'left')"
+                      aria-label="Move fractal left"
+                    >
+                      &larr; Left
+                    </button>
+                    <button
+                      type="button"
+                      class="fractal-pan-up"
+                      (click)="moveFractal(i, 0, -1, 'up')"
+                      aria-label="Move fractal up"
+                    >
+                      &uarr; Up
+                    </button>
+                    <button
+                      type="button"
+                      class="fractal-pan-down"
+                      (click)="moveFractal(i, 0, 1, 'down')"
+                      aria-label="Move fractal down"
+                    >
+                      &darr; Down
+                    </button>
+                    <button
+                      type="button"
+                      class="fractal-pan-right"
+                      (click)="moveFractal(i, 1, 0, 'right')"
+                      aria-label="Move fractal right"
+                    >
+                      Right &rarr;
+                    </button>
+                  </div>
+                  <div class="fractal-nav-row">
+                    <button
+                      type="button"
+                      class="fractal-zoom-in"
+                      (click)="stepFractalZoom(i, 0.5)"
+                      aria-label="Zoom in fractal"
+                    >
+                      + Zoom in
+                    </button>
+                    <button
+                      type="button"
+                      class="fractal-zoom-out"
+                      (click)="stepFractalZoom(i, -0.5)"
+                      aria-label="Zoom out fractal"
+                    >
+                      &minus; Zoom out
+                    </button>
+                    <button
+                      type="button"
+                      class="fractal-snap"
+                      (click)="snapFractal(i)"
+                      title="Find the nearest fractal boundary when lost"
+                    >
+                      Snap to edge
+                    </button>
+                    <button
+                      type="button"
+                      class="fractal-reset"
+                      (click)="resetFractal(i)"
+                      [disabled]="!isFractalMoved(layer)"
+                    >
+                      Reset view
+                    </button>
+                  </div>
                 </div>
-              </details>
-            }
-          }
-        </li>
-      }
-    </ol>
-    <button
-      type="button"
-      class="add-layer"
-      (click)="addLayer()"
-      [disabled]="layers().length >= maxLayers()"
-    >
-      + Stack another filter
-    </button>
+              }
 
-    <div class="action-bar" #actionBar>
+              @if (blendModes().length) {
+                <details class="mix" [open]="layer.amount < 100 || layer.blend !== 'normal'">
+                  <summary>Layer mix: {{ blendLabel(layer.blend) }}, {{ layer.amount }}%</summary>
+                  <div class="params">
+                    <label class="param">
+                      <span class="param-label">Layer amount</span>
+                      <input
+                        #amountRange
+                        type="range"
+                        min="0"
+                        max="100"
+                        step="1"
+                        [value]="layer.amount"
+                        (input)="setAmount(i, amountRange.value, false)"
+                        (change)="setAmount(i, amountRange.value)"
+                        (pointerup)="finishScrub()"
+                        (pointercancel)="finishScrub()"
+                        (keyup)="finishScrub()"
+                        (blur)="finishScrub()"
+                      />
+                      <output>{{ layer.amount }}%</output>
+                    </label>
+                    <label class="param">
+                      <span class="param-label">Blend mode</span>
+                      <select #blendSelect (change)="setBlend(i, blendSelect.value)">
+                        @for (o of blendModes(); track o.value) {
+                          <option [value]="o.value" [selected]="layer.blend === o.value">
+                            {{ o.label }}
+                          </option>
+                        }
+                      </select>
+                    </label>
+                  </div>
+                </details>
+              }
+            }
+          </li>
+        }
+      </ol>
       <button
         type="button"
-        id="transform"
-        class="primary wide"
-        (click)="transform()"
-        [disabled]="!source()"
-        [attr.aria-disabled]="transforming() || null"
+        class="add-layer"
+        (click)="addLayer()"
+        [disabled]="layers().length >= maxLayers()"
       >
-        @if (transforming() && onDevice()) {
-          <span class="spinner" aria-hidden="true"></span>
-          @if (deviceProgress(); as p) {
-            @if (p.stage === 'filter') {
-              Filter {{ p.done + 1 }} of {{ p.total }} on this device…
-            } @else if (p.stage === 'encode') {
-              Encoding…
+        + Stack another filter
+      </button>
+
+      <div class="action-bar" #actionBar>
+        <button
+          type="button"
+          id="transform"
+          class="primary wide"
+          (click)="transform()"
+          [disabled]="!source()"
+          [attr.aria-disabled]="transforming() || null"
+        >
+          @if (transforming() && onDevice()) {
+            <span class="spinner" aria-hidden="true"></span>
+            @if (deviceProgress(); as p) {
+              @if (p.stage === 'filter') {
+                Filter {{ p.done + 1 }} of {{ p.total }} on this device…
+              } @else if (p.stage === 'encode') {
+                Encoding…
+              } @else {
+                Filtering on this device…
+              }
             } @else {
               Filtering on this device…
             }
+          } @else if (transforming()) {
+            <span class="spinner" aria-hidden="true"></span> Transforming on the {{ deviceKind() }}…
           } @else {
-            Filtering on this device…
+            Transform
           }
-        } @else if (transforming()) {
-          <span class="spinner" aria-hidden="true"></span> Transforming on the {{ deviceKind() }}…
-        } @else {
-          Transform
+        </button>
+        @if (transforming() && onDevice()) {
+          <button type="button" class="wide" (click)="cancelTransform()">Cancel</button>
         }
-      </button>
-      @if (transforming() && onDevice()) {
-        <button type="button" class="wide" (click)="cancelTransform()">Cancel</button>
-      }
-      @if (onDevice()) {
-        <p class="device-info">
-          @if (deviceSupported()) {
-            Filters run at full size on this device's own GPU
-          } @else {
-            This server filters on your device's GPU, which needs a browser with WebGPU or WebGL2
-          }
-        </p>
-      } @else if (device(); as d) {
-        <p class="device-info">
-          Filters run on {{ d.name }} ({{ deviceKind() }}, {{ d.platform }})
-        </p>
-      }
+        @if (onDevice()) {
+          <p class="device-info">
+            @if (deviceSupported()) {
+              Filters run at full size on this device's own GPU
+            } @else {
+              This server filters on your device's GPU, which needs a browser with WebGPU or WebGL2
+            }
+          </p>
+        } @else if (device(); as d) {
+          <p class="device-info">
+            Filters run on {{ d.name }} ({{ deviceKind() }}, {{ d.platform }})
+          </p>
+        }
+      </div>
     </div>
   </section>
 </div>

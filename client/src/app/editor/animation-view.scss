@@ -33,23 +33,35 @@ img {
 
 .bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.25rem 0.5rem 0;
+  gap: 0.375rem 0.5rem;
+  padding: 0.375rem 0.5rem 0;
 }
 
 .status {
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
   margin: 0;
   font-size: 0.8125rem;
   color: var(--muted);
 }
 
-.play,
-.reset {
+.bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.bar-actions button {
   flex: none;
   min-height: var(--touch);
   padding: 0.25rem 0.75rem;
   font-size: 0.875rem;
+}
+
+.record[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
 }

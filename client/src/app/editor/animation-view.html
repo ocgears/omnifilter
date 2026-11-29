@@ -22,15 +22,42 @@
 <div class="bar">
   <p class="status" aria-live="polite">{{ status() }}</p>
   @if (mode() === 'live') {
-    <button
-      type="button"
-      class="play"
-      (click)="toggle()"
-      [attr.aria-pressed]="playing()"
-      [disabled]="paused()"
-    >
-      {{ playing() ? 'Pause' : 'Play' }}
-    </button>
-    <button type="button" class="reset" (click)="reset()">Reset</button>
+    <div class="bar-actions">
+      <button
+        type="button"
+        class="play"
+        (click)="toggle()"
+        [attr.aria-pressed]="playing()"
+        [disabled]="paused() || encodingGif()"
+      >
+        {{ playing() ? 'Pause' : 'Play' }}
+      </button>
+      <button type="button" class="reset" (click)="reset()" [disabled]="encodingGif()">
+        Reset
+      </button>
+      <button
+        type="button"
+        class="freeze primary"
+        (click)="freeze()"
+        [disabled]="freezing() || encodingGif()"
+      >
+        {{ freezing() ? 'Capturing…' : 'Keep this frame' }}
+      </button>
+      <button
+        type="button"
+        class="record"
+        (click)="toggleRecord()"
+        [attr.aria-pressed]="recording()"
+        [disabled]="paused() || freezing() || encodingGif()"
+      >
+        @if (encodingGif()) {
+          Encoding GIF…
+        } @else if (recording()) {
+          Stop GIF
+        } @else {
+          Record GIF
+        }
+      </button>
+    </div>
   }
 </div>
