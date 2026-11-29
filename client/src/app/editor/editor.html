@@ -97,6 +97,7 @@
               [source]="src"
               [layers]="layers()"
               [blendModes]="blendModeNames()"
+              [draft]="scrubbing()"
               [paused]="transforming() && onDevice()"
             />
           } @placeholder {

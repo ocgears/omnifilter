@@ -20,6 +20,14 @@ export type {
 export { allFilterNames, previewable };
 export { Animator } from './animation';
 export type { Animation, AnimatorOptions, PauseReason, Touch } from './animation';
+export { ReactionDiffusionAnimation } from './animate-rd';
+export type { RdAnimationOptions, RdColour, RdStyle } from './animate-rd';
+export { RippleAnimation } from './animate-ripple';
+export type { RippleAnimationOptions } from './animate-ripple';
+export { encodeGif } from './gif-encoder';
+export type { GifEncodeOptions, GifFrame } from './gif-encoder';
+export { GifRecorder } from './gif-recorder';
+export type { GifRecorderOptions, GifRecordingResult } from './gif-recorder';
 export { StackRenderer } from './stack';
 export type { RenderOptions, StackLayer, StackResult } from './stack';
 

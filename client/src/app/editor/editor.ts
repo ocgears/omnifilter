@@ -247,23 +247,12 @@ export class Editor {
     const style = this.rdStyle();
     const colour = this.rdColour();
     return async () => {
-      const gpu = (await import('../../gpu')) as {
-        ReactionDiffusionAnimation?: new (opts?: {
-          style?: RdStyleOption;
-          colour?: RdColourOption;
-        }) => Animation;
-        RippleAnimation?: new () => Animation;
-      };
       if (mode === 'rd') {
-        if (!gpu.ReactionDiffusionAnimation) {
-          throw new Error('Reaction-diffusion animation is not available.');
-        }
-        return new gpu.ReactionDiffusionAnimation({ style, colour });
+        const { ReactionDiffusionAnimation } = await import('../../gpu/animate-rd');
+        return new ReactionDiffusionAnimation({ style, colour });
       }
-      if (!gpu.RippleAnimation) {
-        throw new Error('Water ripple animation is not available.');
-      }
-      return new gpu.RippleAnimation();
+      const { RippleAnimation } = await import('../../gpu/animate-ripple');
+      return new RippleAnimation();
     };
   });
   // The live camera (where the browser can open one).

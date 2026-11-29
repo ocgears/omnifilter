@@ -290,10 +290,8 @@ export class AnimationView implements OnDestroy {
   }
 
   private async makeRecorder(): Promise<GifRecorderLike | null> {
-    const gpu = (await import('../../gpu')) as {
-      GifRecorder?: new () => GifRecorderLike;
-    };
-    return gpu.GifRecorder ? new gpu.GifRecorder() : null;
+    const { GifRecorder } = await import('../../gpu/gif-recorder');
+    return new GifRecorder();
   }
 
   private captureIfRecording(): void {

@@ -537,12 +537,7 @@ export class StackRenderer {
       slot.filterImage = smooth;
     }
     return this.engine.run(
-      cartoonFinishPlan(
-        at.width,
-        at.height,
-        params['levels'] as number,
-        params['lines'] as number,
-      ),
+      cartoonFinishPlan(at.width, at.height, params['levels'] as number, params['lines'] as number),
       smooth,
     );
   }

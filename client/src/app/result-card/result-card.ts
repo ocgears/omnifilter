@@ -49,7 +49,9 @@ export function madeSummary(r: DeviceResult | MadeOnDevice): string {
     if (gif) {
       const frames = gif.frameCount + ' frame' + (gif.frameCount === 1 ? '' : 's');
       const seconds = (gif.durationMs / 1000).toFixed(1) + ' s';
-      return r.width + '×' + r.height + ' animated GIF · ' + frames + ' (' + seconds + ') · ' + size;
+      return (
+        r.width + '×' + r.height + ' animated GIF · ' + frames + ' (' + seconds + ') · ' + size
+      );
     }
     return r.width + '×' + r.height + ' animated GIF · ' + size;
   }
