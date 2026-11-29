@@ -10,8 +10,11 @@
 import type {
   AdapterInfo,
   NativePlan,
+  PassProfiler,
+  PassTiming,
   PlanArg,
   PlanPass,
+  ProfiledRun,
 } from '../../../../server/lib/webgpu/engine';
 import type { EngineImage, EngineLimits, FilterEngine } from '../engine-api';
 import { KernelArg, KernelSpec, parseArgs } from '../../../../server/lib/webgpu/kernel';
@@ -36,6 +39,8 @@ export interface GlEngineOptions {
   // Run banded passes (see Plan.band) a band at a time, so one long draw
   // on a big photo can't trip the GPU's watchdog.
   bands?: boolean;
+  // Opt-in per-pass timing (true logs to console, or pass a callback).
+  profilePasses?: PassProfiler;
 }
 
 interface Program {
@@ -122,6 +127,8 @@ export class GlEngine implements FilterEngine {
   readonly adapterInfo: AdapterInfo;
   readonly device: { lost: Promise<unknown>; limits: EngineLimits; destroy: () => void };
   lost = false;
+  profilePasses: PassProfiler = false;
+  lastPassTimings: PassTiming[] | null = null;
   // Texels to a buffer's row; the largest buffer has as many rows as a
   // texture can.
   readonly row: number;
@@ -181,6 +188,7 @@ export class GlEngine implements FilterEngine {
     options: GlEngineOptions = {},
   ) {
     this.bands = Boolean(options.bands);
+    this.profilePasses = options.profilePasses ?? false;
     this.maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     this.row = 2 ** Math.floor(Math.log2(Math.min(this.maxTexture, 4096)));
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
@@ -509,7 +517,15 @@ export class GlEngine implements FilterEngine {
     const named = new Map<string, GlBuffer>([['src', src.buffer]]);
     for (const name of Object.keys(extras ?? {}))
       named.set(name, (extras![name] as GlImage).buffer);
+    const inputs = [
+      src.buffer,
+      ...Object.keys(extras ?? {}).map((n) => (extras![n] as GlImage).buffer),
+    ];
     const temporary: GlBuffer[] = [];
+    const profiler =
+      this.profilePasses ||
+      (globalThis as { OMNIFILTER_PROFILE_PASSES?: PassProfiler }).OMNIFILTER_PROFILE_PASSES ||
+      false;
     try {
       for (const b of plan.buffers) {
         const buffer = this.createBuffer(b.bytes);
@@ -518,14 +534,28 @@ export class GlEngine implements FilterEngine {
         named.set(b.name, buffer);
       }
       const data = new Map<PlanArg, GlBuffer>();
-      for (const pass of plan.passes) this.pass(pass, named, data, temporary, width, height);
+      if (profiler) {
+        const timings: PassTiming[] = [];
+        this.gl.finish();
+        for (const pass of plan.passes) {
+          const t0 = performance.now();
+          this.pass(pass, named, data, temporary, width, height);
+          this.gl.finish();
+          timings.push({ kernel: pass.kernel, ms: Math.max(0, performance.now() - t0) });
+        }
+        this.lastPassTimings = timings;
+        if (typeof profiler === 'function') {
+          profiler(timings);
+        } else {
+          const summary = timings.map((p) => p.kernel + ' ' + p.ms.toFixed(2) + 'ms').join(', ');
+          console.log('[omnifilter:passes] ' + (summary || '(no passes)'));
+        }
+      } else {
+        for (const pass of plan.passes) this.pass(pass, named, data, temporary, width, height);
+      }
       let output = named.get(plan.output);
       if (!output) throw new Error('The plan has no output buffer ' + plan.output);
       // A plan with nothing to do outputs its input; hand back a copy.
-      const inputs = [
-        src.buffer,
-        ...Object.keys(extras ?? {}).map((n) => (extras![n] as GlImage).buffer),
-      ];
       if (inputs.includes(output)) {
         const copy = this.createBuffer(output.words * 4);
         this.copy(output, copy);
@@ -538,7 +568,67 @@ export class GlEngine implements FilterEngine {
       };
     } catch (err) {
       const out = named.get(plan.output);
-      if (out && !temporary.includes(out) && out !== src.buffer) this.deleteBuffer(out);
+      if (out && !temporary.includes(out) && !inputs.includes(out)) this.deleteBuffer(out);
+      throw err;
+    } finally {
+      for (const b of temporary) this.deleteBuffer(b);
+    }
+  }
+
+  // Runs a plan one pass at a time, awaiting GPU completion after each pass,
+  // and returns both the output image and per-pass timings.
+  async profileRun(
+    plan: NativePlan,
+    srcImage: EngineImage,
+    extras?: Record<string, EngineImage>,
+    outputSize?: { width: number; height: number },
+  ): Promise<ProfiledRun<GlImage>> {
+    const src = srcImage as GlImage;
+    const width = src.width;
+    const height = src.height;
+    const named = new Map<string, GlBuffer>([['src', src.buffer]]);
+    for (const name of Object.keys(extras ?? {}))
+      named.set(name, (extras![name] as GlImage).buffer);
+    const inputs = [
+      src.buffer,
+      ...Object.keys(extras ?? {}).map((n) => (extras![n] as GlImage).buffer),
+    ];
+    const temporary: GlBuffer[] = [];
+    const passes: PassTiming[] = [];
+    try {
+      await this.done();
+      for (const b of plan.buffers) {
+        const buffer = this.createBuffer(b.bytes);
+        if (b.name !== plan.output) temporary.push(buffer);
+        if (b.init) this.upload(buffer, b.init);
+        named.set(b.name, buffer);
+      }
+      const data = new Map<PlanArg, GlBuffer>();
+      for (const pass of plan.passes) {
+        const t0 = performance.now();
+        this.pass(pass, named, data, temporary, width, height);
+        await this.done();
+        passes.push({ kernel: pass.kernel, ms: Math.max(0, performance.now() - t0) });
+      }
+      let output = named.get(plan.output);
+      if (!output) throw new Error('The plan has no output buffer ' + plan.output);
+      if (inputs.includes(output)) {
+        const copy = this.createBuffer(output.words * 4);
+        this.copy(output, copy);
+        output = copy;
+      }
+      this.lastPassTimings = passes;
+      return {
+        image: {
+          buffer: output,
+          width: outputSize ? outputSize.width : width,
+          height: outputSize ? outputSize.height : height,
+        },
+        passes,
+      };
+    } catch (err) {
+      const out = named.get(plan.output);
+      if (out && !temporary.includes(out) && !inputs.includes(out)) this.deleteBuffer(out);
       throw err;
     } finally {
       for (const b of temporary) this.deleteBuffer(b);

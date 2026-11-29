@@ -45,10 +45,23 @@ export interface AdapterInfo {
   fallback: boolean;
 }
 
+export interface PassTiming {
+  kernel: string;
+  ms: number;
+}
+
+export type PassProfiler = boolean | ((passes: PassTiming[]) => void);
+
+export interface ProfiledRun<TImage = GpuImage> {
+  image: TImage;
+  passes: PassTiming[];
+}
+
 export interface EngineOptions {
   powerPreference?: GPUPowerPreference;
   forceFallbackAdapter?: boolean;
   bands?: boolean;
+  profilePasses?: PassProfiler;
 }
 
 // What checked() throws when the GPU refused work.
@@ -64,6 +77,8 @@ export class GpuEngine {
   readonly device: GPUDevice;
   readonly adapterInfo: AdapterInfo;
   readonly bands: boolean;
+  profilePasses: PassProfiler;
+  lastPassTimings: PassTiming[] | null;
   lost: boolean;
   error: GPUError | null;
 
@@ -101,6 +116,12 @@ export class GpuEngine {
     extras?: Record<string, GpuImage>,
     outputSize?: { width: number; height: number },
   ): GpuImage;
+  profileRun(
+    plan: NativePlan,
+    src: GpuImage,
+    extras?: Record<string, GpuImage>,
+    outputSize?: { width: number; height: number },
+  ): Promise<ProfiledRun<GpuImage>>;
   readPixels(image: GpuImage): Promise<Uint8Array>;
   done(): Promise<void>;
   destroy(): void;
