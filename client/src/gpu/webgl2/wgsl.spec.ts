@@ -160,4 +160,19 @@ fn f() -> f32 {
       'return (gamma * 2.0);',
     );
   });
+
+  // Wave ripple animation kernels (server/lib/webgpu/kernels/wave.js).
+  it('compiles all four wave ripple kernels as WebGL2 GPU shaders', () => {
+    for (const name of ['wave_init', 'wave_seed', 'wave_step', 'wave_render']) {
+      expect(glKernelKind(name), name).toBe('gpu');
+      const k = glKernel(name, 4096);
+      expect(k.source, name).toContain('void _kernel(uvec3 gid) {');
+      expect(k.source, name).not.toMatch(/\b(let|fn|vec[234][fiu]|f32|i32|u32)\b/);
+    }
+    expect(glKernel('wave_init', 4096).perTexel).toBe(1);
+    expect(glKernel('wave_seed', 4096).perTexel).toBe(1);
+    expect(glKernel('wave_step', 4096).perTexel).toBe(1);
+    expect(glKernel('wave_render', 4096).perTexel).toBe(4);
+    expect(glKernel('wave_render', 4096).maySkip).toBe(false);
+  });
 });
