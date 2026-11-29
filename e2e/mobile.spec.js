@@ -135,16 +135,21 @@ test('compares with the original while a finger is held on the photo', async ({ 
   expect(await page.evaluate(() => window.contextMenus.filter((prevented) => !prevented))).toEqual([]);
 });
 
-test('keeps each control clear of the sticky photo and Transform bar when it has focus', async ({ page }) => {
-  await choosePhoto(page);
-  await page.getByRole('button', { name: 'Toy camera' }).tap();
-  await expect(page.locator('li.layer')).toHaveCount(3);
-  await page.locator('details.mix summary').first().tap();
-  // The looks get their thumbnails a moment later, which moves everything
-  // below them down.
+// Once the GPU has rendered the preset look thumbnails, the looks row changes
+// from text pills to taller cards; waiting for them keeps taps from landing
+// mid-reflow.
+async function waitForLookThumbnails(page) {
   if (await hasGpu(page)) {
     await expect(page.locator('canvas.thumb')).toHaveCount(await page.locator('.chips .chip').count());
   }
+}
+
+test('keeps each control clear of the sticky photo and Transform bar when it has focus', async ({ page }) => {
+  await choosePhoto(page);
+  await waitForLookThumbnails(page);
+  await page.getByRole('button', { name: 'Toy camera' }).tap();
+  await expect(page.locator('li.layer')).toHaveCount(3);
+  await page.locator('details.mix summary').first().tap();
 
   // Focus each control in turn, as the keyboard (or a screen reader) would,
   // and bring it into view (WebKit doesn't scroll the row of looks to a
@@ -220,6 +225,7 @@ test('fits every common phone width, upright and sideways', async ({ page }) => 
   }
 
   await choosePhoto(page);
+  await waitForLookThumbnails(page);
   await page.getByRole('button', { name: 'Toy camera' }).tap();
   await expect(page.locator('li.layer')).toHaveCount(3);
   for (const [width, height] of sizes) {
@@ -239,6 +245,7 @@ test('fits every common phone width, upright and sideways', async ({ page }) => 
 test('passes the accessibility checks', async ({ page }) => {
   await expectAccessible(page, 'empty photo page');
   await choosePhoto(page);
+  await waitForLookThumbnails(page);
   await page.getByRole('button', { name: 'Toy camera' }).tap();
   await expect(page.locator('li.layer')).toHaveCount(3);
   await page.locator('details.mix summary').first().tap();

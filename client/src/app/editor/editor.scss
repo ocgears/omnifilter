@@ -451,11 +451,13 @@ summary {
   gap: 0.5rem;
 }
 
-// Until the live preview's code has loaded: the photo, as the preview shows it.
+// Until the live preview's code has loaded: the photo, as the preview shows it,
+// leaving room for the live preview's status bar so nothing shifts when it loads.
 .preview .placeholder {
   display: block;
   width: 100%;
   max-height: 60vh;
+  margin-bottom: calc(var(--touch) + 0.25rem);
   object-fit: contain;
   background: var(--surface-2);
 }
