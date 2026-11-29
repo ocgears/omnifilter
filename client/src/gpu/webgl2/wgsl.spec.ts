@@ -133,6 +133,12 @@ fn f(v: vec3f, y: f32, x: f32) -> vec3f {
     expect(glKernel('median', 4096).maySkip).toBe(false);
     expect(glKernel('downsample_box', 4096).maySkip).toBe(true);
     expect(glKernel('rd_step', 4096).perTexel).toBe(1);
+    const seed = glKernel('rd_seed', 4096);
+    expect(glKernelKind('rd_seed')).toBe('gpu');
+    expect(seed.perTexel).toBe(1);
+    expect(seed.stride).toBe('gw');
+    expect(seed.source).toContain('uniform highp usampler2D _b_cells_in;');
+    expect(seed.source).toContain('_res4 = floatBitsToUint(vec4(uv, c.zw));');
   });
 
   it('writes out short constant loops, so arrays are indexed by constants', () => {
