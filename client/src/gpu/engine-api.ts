@@ -1,7 +1,15 @@
 // What the live preview, stacks and full-size filtering need from a filter
 // engine: WebGPU's (engine.ts) or, where a browser has no WebGPU, WebGL2's
 // (webgl2/engine.ts). Both run the server's filter plans.
-import type { AdapterInfo, NativePlan } from '../../../server/lib/webgpu/engine';
+import type {
+  AdapterInfo,
+  NativePlan,
+  PassProfiler,
+  PassTiming,
+  ProfiledRun,
+} from '../../../server/lib/webgpu/engine';
+
+export type { PassProfiler, PassTiming, ProfiledRun };
 
 // An image on the GPU (straight-alpha RGBA8, row by row). Each engine has
 // its own kind; only width and height are anyone else's business.
@@ -28,6 +36,8 @@ export interface FilterEngine {
     destroy(): void;
   };
   lost: boolean;
+  profilePasses?: PassProfiler;
+  readonly lastPassTimings?: PassTiming[] | null;
 
   checked<T>(fn: () => T | Promise<T>): Promise<T>;
   takeError(): { message: string } | null;
@@ -42,6 +52,12 @@ export interface FilterEngine {
     extras?: Record<string, EngineImage>,
     outputSize?: { width: number; height: number },
   ): EngineImage;
+  profileRun?(
+    plan: NativePlan,
+    src: EngineImage,
+    extras?: Record<string, EngineImage>,
+    outputSize?: { width: number; height: number },
+  ): Promise<ProfiledRun<EngineImage>>;
   readPixels(image: EngineImage): Promise<Uint8Array>;
   done(): Promise<void>;
   // Draws an image onto a canvas at its own size (CSS scales it).

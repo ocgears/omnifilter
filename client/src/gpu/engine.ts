@@ -13,9 +13,12 @@ export type {
   GpuError,
   GpuImage,
   NativePlan,
+  PassProfiler,
+  PassTiming,
   PlanArg,
   PlanBuffer,
   PlanPass,
+  ProfiledRun,
 } from '../../../server/lib/webgpu/engine';
 
 const USAGE = CoreEngine.USAGE;

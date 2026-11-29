@@ -141,4 +141,107 @@ describe('LivePreview', () => {
       ]),
     ).toEqual([{ tOption: 'invert', params: { amount: 50 }, amount: 70, blend: 'screen' }]);
   });
+
+  it('renders capped draft frames while scrubbing and refines at full working size on settle', async () => {
+    clearPreviewCache();
+    const runs: { kernel: string; size: string; radius?: number }[] = [];
+    const fakeEngine = {
+      backend: 'WebGPU',
+      adapterInfo: { fallback: false },
+      device: { lost: new Promise(() => {}) },
+      createImage: vi.fn((width: number, height: number) => ({ width, height })),
+      run: vi.fn(
+        (
+          plan: { passes: { kernel: string; args: ({ int?: number } | object)[] }[] },
+          src: { width: number; height: number },
+          _extras?: Record<string, unknown>,
+          out?: { width: number; height: number },
+        ) => {
+          const first = plan.passes[0];
+          const rArg = first.args[4] as { int?: number } | undefined;
+          runs.push({
+            kernel: first.kernel,
+            size: src.width + 'x' + src.height,
+            radius: rArg?.int,
+          });
+          return { width: out?.width ?? src.width, height: out?.height ?? src.height };
+        },
+      ),
+      hasPipelines: vi.fn(() => true),
+      preparePipelines: vi.fn(async () => {}),
+      present: vi.fn(),
+      done: vi.fn(async () => {}),
+      takeError: vi.fn(() => null),
+      release: vi.fn(),
+    };
+    TestBed.overrideProvider(PreviewEngine, {
+      useValue: { get: vi.fn().mockResolvedValue(fakeEngine) },
+    });
+
+    const origImage = globalThis.Image;
+    const origBitmap = globalThis.createImageBitmap;
+    const origOffscreen = globalThis.OffscreenCanvas;
+    class FakeLargeImage {
+      naturalWidth = 4000;
+      naturalHeight = 3000;
+      src = '';
+      decode = () => Promise.resolve();
+    }
+    class FakeOffscreenCanvas {
+      constructor(
+        public width: number,
+        public height: number,
+      ) {}
+      getContext() {
+        return {
+          drawImage: () => {},
+          getImageData: () => ({ data: new Uint8ClampedArray(this.width * this.height * 4) }),
+        };
+      }
+    }
+    globalThis.Image = FakeLargeImage as unknown as typeof Image;
+    globalThis.createImageBitmap = vi.fn(async () => ({
+      close: () => {},
+    })) as unknown as typeof createImageBitmap;
+    globalThis.OffscreenCanvas = FakeOffscreenCanvas as unknown as typeof OffscreenCanvas;
+
+    try {
+      const fixture = TestBed.createComponent(LivePreview);
+      fixture.componentRef.setInput('source', 'data:image/jpeg;base64,AA==');
+      fixture.componentRef.setInput('layers', [
+        {
+          tOption: 'bilateral',
+          params: { detail: 2000, radius: 5, iterations: 1 },
+          amount: 100,
+          blend: 'normal',
+        },
+      ]);
+      fixture.componentRef.setInput('draft', true);
+      await settle(fixture);
+
+      await vi.waitFor(() =>
+        expect(runs.some((r) => r.kernel === 'bilateral' && r.size === '800x600')).toBe(true),
+      );
+      const draftRun = runs.find((r) => r.kernel === 'bilateral')!;
+      expect(draftRun.size).toBe('800x600');
+      expect(draftRun.radius).toBe(2);
+
+      // Settling (draft -> false) schedules a redraw at exact server-matching working size.
+      runs.length = 0;
+      fixture.componentRef.setInput('draft', false);
+      await fixture.whenStable();
+
+      await vi.waitFor(() =>
+        expect(runs.some((r) => r.kernel === 'bilateral' && r.size === '2000x1500')).toBe(true),
+      );
+      const settledRun = runs.find((r) => r.kernel === 'bilateral')!;
+      expect(settledRun.size).toBe('2000x1500');
+      expect(settledRun.radius).toBe(5);
+    } finally {
+      globalThis.Image = origImage;
+      globalThis.createImageBitmap = origBitmap;
+      globalThis.OffscreenCanvas = origOffscreen;
+      clearPreviewCache();
+    }
+  });
 });
