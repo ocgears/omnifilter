@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import type { Animation, PauseReason, Touch } from '../../gpu';
-import { AnimationView } from './animation-view';
+import { AnimationView, FrozenFrame, RecordedGif } from './animation-view';
 
 describe('AnimationView', () => {
   async function settle(fixture: {
@@ -26,6 +26,10 @@ describe('AnimationView', () => {
       pauseReasons: reasons,
       pause: vi.fn((r: PauseReason, on = true) => (on ? reasons.add(r) : reasons.delete(r))),
       touch: (t: Touch) => animator.touches.push(t),
+      presentCurrent: vi.fn(() => true),
+      readCurrentPixels: vi.fn<
+        () => Promise<{ rgba: Uint8Array; width: number; height: number } | null>
+      >(async () => null),
       reset: vi.fn(async () => {}),
       destroy: vi.fn(),
     };
@@ -94,5 +98,146 @@ describe('AnimationView', () => {
     expect(animator.reset).toHaveBeenCalled();
     fixture.destroy();
     expect(animator.destroy).toHaveBeenCalled();
+  });
+
+  it('freezes the current canvas frame and emits frozen', async () => {
+    const fixture = create();
+    fixture.componentRef.setInput('label', 'Water ripple');
+    await settle(fixture);
+    const view = fixture.componentInstance;
+    const animator = fakeAnimator(view);
+    fixture.detectChanges();
+    const canvas: HTMLCanvasElement = fixture.nativeElement.querySelector('canvas');
+    canvas.width = 160;
+    canvas.height = 120;
+    const png = new Blob(['png'], { type: 'image/png' });
+    canvas.toBlob = ((cb: BlobCallback) => cb(png)) as typeof canvas.toBlob;
+
+    const emitted: FrozenFrame[] = [];
+    view.frozen.subscribe((f) => emitted.push(f));
+    await view.freeze();
+    expect(animator.presentCurrent).toHaveBeenCalled();
+    expect(emitted).toEqual([
+      { file: png, width: 160, height: 120, label: 'Water ripple', device: '' },
+    ]);
+  });
+
+  it('records frames into a GIF and emits recorded when stopped', async () => {
+    const fixture = create();
+    fixture.componentRef.setInput('label', 'Reaction-diffusion');
+    await settle(fixture);
+    const view = fixture.componentInstance;
+    const animator = fakeAnimator(view);
+    animator.pause('user', true);
+    fixture.detectChanges();
+
+    const gifBlob = new Blob(['GIF89a'], { type: 'image/gif' });
+    let frames = 0;
+    const fakeRecorder = {
+      get frameCount() {
+        return frames;
+      },
+      get durationMs() {
+        return frames * 83;
+      },
+      capture: vi.fn(() => {
+        frames++;
+        return true;
+      }),
+      clear: vi.fn(),
+      encode: vi.fn(async () => ({
+        blob: gifBlob,
+        width: 320,
+        height: 240,
+        frameCount: frames,
+        durationMs: frames * 83,
+        encodeMs: 42,
+      })),
+      destroy: vi.fn(),
+    };
+    (view as unknown as { makeRecorder: () => Promise<unknown> }).makeRecorder = async () =>
+      fakeRecorder;
+
+    const emitted: RecordedGif[] = [];
+    view.recorded.subscribe((r) => emitted.push(r));
+
+    view.toggleRecord();
+    await vi.waitFor(() => expect(view.recording()).toBe(true));
+    expect(animator.pause).toHaveBeenCalledWith('user', false);
+    expect(fakeRecorder.capture).toHaveBeenCalledTimes(1);
+    expect(view.status()).toContain('Recording GIF · 1 frame');
+
+    // Simulate another presented frame while recording.
+    (view as unknown as { captureIfRecording: () => void }).captureIfRecording();
+    expect(view.recordedFrames()).toBe(2);
+
+    view.toggleRecord();
+    await vi.waitFor(() => expect(emitted.length).toBe(1));
+    expect(emitted[0]).toEqual({
+      blob: gifBlob,
+      width: 320,
+      height: 240,
+      frameCount: 2,
+      durationMs: 166,
+      encodeMs: 42,
+      label: 'Reaction-diffusion',
+    });
+    expect(fakeRecorder.destroy).toHaveBeenCalled();
+    expect(view.recording()).toBe(false);
+    expect(view.encodingGif()).toBe(false);
+  });
+
+  it('uses readCurrentPixels + captureRgba on WebGPU for GIF recording', async () => {
+    const fixture = create();
+    fixture.componentRef.setInput('label', 'Water ripple');
+    await settle(fixture);
+    const view = fixture.componentInstance;
+    const animator = fakeAnimator(view);
+    const rgba = new Uint8Array(8 * 6 * 4).fill(200);
+    animator.readCurrentPixels.mockResolvedValue({ rgba, width: 8, height: 6 });
+    (view as unknown as { engine: { backend: string } }).engine = { backend: 'WebGPU' };
+    fixture.detectChanges();
+
+    const gifBlob = new Blob(['GIF89a'], { type: 'image/gif' });
+    let frames = 0;
+    const fakeRecorder = {
+      get frameCount() {
+        return frames;
+      },
+      get durationMs() {
+        return frames * 83;
+      },
+      shouldCapture: vi.fn(() => true),
+      capture: vi.fn(() => false),
+      captureRgba: vi.fn(() => {
+        frames++;
+        return true;
+      }),
+      clear: vi.fn(),
+      encode: vi.fn(async () => ({
+        blob: gifBlob,
+        width: 8,
+        height: 6,
+        frameCount: frames,
+        durationMs: frames * 83,
+        encodeMs: 10,
+      })),
+      destroy: vi.fn(),
+    };
+    (view as unknown as { makeRecorder: () => Promise<unknown> }).makeRecorder = async () =>
+      fakeRecorder;
+
+    const emitted: RecordedGif[] = [];
+    view.recorded.subscribe((r) => emitted.push(r));
+
+    view.toggleRecord();
+    await vi.waitFor(() => expect(view.recordedFrames()).toBe(1));
+    expect(fakeRecorder.captureRgba).toHaveBeenCalledWith(rgba, 8, 6, expect.any(Number));
+    expect(fakeRecorder.capture).not.toHaveBeenCalled();
+
+    view.toggleRecord();
+    await vi.waitFor(() => expect(emitted.length).toBe(1));
+    expect(emitted[0].frameCount).toBe(1);
+    expect(fakeRecorder.destroy).toHaveBeenCalled();
   });
 });

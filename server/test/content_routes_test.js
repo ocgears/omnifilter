@@ -182,6 +182,28 @@ describe('content API', () => {
     expect(await request.execute(baseUri).get('/content/nope').set({ token: userToken })).to.have.status(404);
   });
 
+  it('imports a photo with nonReproducible when marked, and omits it otherwise', async () => {
+    const content = await pngDataUrl();
+    const normal = await request.execute(baseUri).post('/import').set({ token: userToken })
+      .send({ content: content, tOption: 'invert' });
+    expect(normal).to.have.status(200);
+    expect(normal.body).to.not.have.property('nonReproducible');
+
+    const rd = await request.execute(baseUri).post('/import').set({ token: userToken })
+      .send({ content: content, tOption: 'reaction_diffusion', nonReproducible: true });
+    expect(rd).to.have.status(200);
+    expect(rd.body).to.include({ tOption: 'reaction_diffusion', nonReproducible: true });
+
+    const ripple = await request.execute(baseUri).post('/import').set({ token: userToken })
+      .send({ content: content, tOption: 'Water ripple', nonReproducible: true });
+    expect(ripple).to.have.status(200);
+    expect(ripple.body).to.include({ tOption: 'Water ripple', nonReproducible: true });
+
+    const invalid = await request.execute(baseUri).post('/import').set({ token: userToken })
+      .send({ content: content, tOption: 'not_a_real_effect', nonReproducible: true });
+    expect(invalid).to.have.status(400);
+  });
+
   describe('rest requests that require content already in db', () => {
     beforeEach((done) => {
       Content.create( { content: 'test content', user_id: userId }).then((data) => {

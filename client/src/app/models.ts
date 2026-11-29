@@ -108,6 +108,8 @@ export interface Photo {
   tOption?: string;
   tParams?: ParamValues;
   tStack?: { tOption: string; tParams?: ParamValues; amount?: number; blend?: string }[];
+  // True for frozen animation frames whose interactive touches can't be replayed by the server.
+  nonReproducible?: boolean;
   createdAt?: string;
   // Set while it's shared by link: its public page is /p/<shareId>.
   shareId?: string;
