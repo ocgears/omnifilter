@@ -54,7 +54,7 @@ function supportsDawn(options) {
     }
   }
   const parts = String(version || '').split('.').map((n) => parseInt(n, 10));
-  if (parts[0] > 0 || (parts[0] === 0 && parts[1] >= 3)) {
+  if (!Number.isFinite(parts[0]) || parts[0] > 0 || (parts[0] === 0 && parts[1] >= 3)) {
     return major >= 25;
   }
   return major >= 21;
@@ -74,7 +74,7 @@ function selectBackend(env, options) {
   if (raw === 'opencl' || raw === 'webgpu') return raw;
   const hasWebGPU = options.hasWebGPU ? options.hasWebGPU() : false;
   if (!hasWebGPU) return 'opencl';
-  const hasOpenCL = options.hasOpenCL ? options.hasOpenCL(raw === 'auto') : false;
+  const hasOpenCL = options.hasOpenCL ? options.hasOpenCL() : false;
   return hasOpenCL ? 'opencl' : 'webgpu';
 }
 

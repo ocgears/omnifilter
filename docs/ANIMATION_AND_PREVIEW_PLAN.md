@@ -1,6 +1,6 @@
 # Plan: animated effects and faster painterly previews
 
-Status: planning (2026-11-11). Nothing here is built yet.
+Status: in progress (step 1 `animate-core` merged in PR #150; steps 2–5 not yet built).
 
 ## 1. Faster painterly previews
 

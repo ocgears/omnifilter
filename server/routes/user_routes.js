@@ -4,6 +4,7 @@ const jwtAuth = require(__dirname + '/../lib/jwt_auth');
 const handleDBError = require(__dirname + '/../lib/handle_db_error');
 const validate = require(__dirname + '/../lib/validate');
 const rateLimit = require(__dirname + '/../lib/rate_limit');
+const storageGuard = require(__dirname + '/../lib/storage_guard');
 
 const User = require(__dirname + '/../models/user');
 const Content = require(__dirname + '/../models/content');
@@ -69,7 +70,7 @@ userRouter.get('/verify', tokenFilter, jwtAuth, (req, res) => {
 // this one included. Nothing to protect with the password: a stolen token
 // can only end its own use.
 userRouter.post('/signouteverywhere', jwtAuth, (req, res) => {
-  User.updateOne({ _id: req.user._id }, { signedOutAt: new Date() })
+  User.updateOne({ _id: req.user._id }, { $set: { signedOutAt: new Date() }, $inc: { tokenVersion: 1 } })
     .then(() => res.status(200).json({ msg: 'Signed out on every device' }))
     .catch((err) => handleDBError(err, res));
 });
@@ -98,6 +99,7 @@ userRouter.put('/usersettings/:id', jwtAuth, ownAccountOnly, jsonParser, checkSe
     const hashed = req.body.password !== undefined ? user.hashPassword(req.body.password) : Promise.resolve();
     hashed.then(() => user.save()).then((saved) => {
       // Changing the password signs out other sessions, so hand back a new token.
+      res.set('Cache-Control', 'no-store');
       res.status(200).json({ msg: 'User updated', email: saved.email, token: saved.generateToken() });
     }).catch((err) => {
       if (err.code === DUPLICATE_KEY) {
@@ -115,6 +117,7 @@ userRouter.delete('/deleteuser/:id', jwtAuth, ownAccountOnly, jsonParser, curren
   User.deleteOne({ _id: req.params.id })
     .then(() => Content.deleteMany({ user_id: req.params.id }))
     .then(() => {
+      storageGuard.reset();
       res.status(200).json({
         msg: 'User deleted'
       });

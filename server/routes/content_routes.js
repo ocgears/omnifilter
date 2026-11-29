@@ -43,16 +43,19 @@ const UPLOAD_SECONDS = Number(process.env.OMNIFILTER_UPLOAD_SECONDS) || 120;
 // still being read and saved, so it can't get round the limits by doing
 // that over and over.
 function oneUploadAtATime(req, res, next) {
+  if (res.closed || req.destroyed) return;
   const cancel = new AbortController();
   const closed = new Promise((resolve) => res.once('close', resolve));
   res.once('close', () => cancel.abort());
   req.uploadCancelled = cancel.signal;
   uploads.run(String(req.user._id), () => {
+    if (res.closed || req.destroyed) return;
     // A client that takes its turn and then sends its photo a trickle at a
     // time would keep everyone else waiting, so it gets a while to send it.
     const deadline = setTimeout(() => {
       if (!req.complete) req.destroy();
     }, UPLOAD_SECONDS * 1000);
+    deadline.unref();
     closed.then(() => clearTimeout(deadline));
     next();
     return closed.then(() => req.uploadHandled);
@@ -235,6 +238,7 @@ async function transformPhoto(req, res, recipe, options) {
     return undefined;
   }
 
+  if (res.closed || req.destroyed) return undefined;
   // If the client goes away while the transform is waiting, drop it.
   const cancel = new AbortController();
   res.on('close', () => {
@@ -406,6 +410,7 @@ async function keepFor(req, photo, fields) {
   storageGuard.added(kept.image.length + kept.thumb.length);
   if (!(await User.exists({ _id: req.user._id }))) {
     await Content.deleteOne({ _id: data._id });
+    storageGuard.reset();
     return null;
   }
   return data;
@@ -523,6 +528,7 @@ contentRouter.delete('/delete/:id', jwtAuth, validId, (req, res) => {
   Content.deleteOne({ _id: req.params.id, user_id: req.user._id })
     .then((result) => {
       if (!result.deletedCount) return res.status(404).json({ msg: 'No such photo' });
+      storageGuard.reset();
       res.status(200).json({ msg: 'Successfully deleted content' });
     })
     .catch((err) => handleDBError(err, res));

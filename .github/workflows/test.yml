@@ -206,6 +206,8 @@ jobs:
             client/package-lock.json
       - run: npm ci
         working-directory: client
+      - name: Client formatting
+        run: npx --prefix client prettier --check "client/src/**/*.{ts,html,scss}"
       - run: node scripts/client.js build --production
       - name: Client tests
         run: bash .github/run-and-annotate.sh node scripts/client.js test --coverage

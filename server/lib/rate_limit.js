@@ -76,10 +76,22 @@ module.exports = exports = function rateLimit(options) {
     const key = keyOf(req);
     const bucket = bucketAt(key, t);
     if (bucket.tokens >= 1) {
-      if (!counts) bucket.tokens -= 1;
-      else {
+      // Reserve a token on entry so concurrent requests cannot burst past the
+      // limit while async work (bcrypt, DB writes) is in flight; conditional
+      // limiters refund it when a completed response does not match `counts`.
+      bucket.tokens -= 1;
+      if (counts) {
+        var settled = false;
         res.once('finish', () => {
-          if (counts(res)) bucketAt(key, now()).tokens -= 1;
+          if (settled) return;
+          settled = true;
+          if (!counts(res)) {
+            const b = bucketAt(key, now());
+            b.tokens = Math.min(burst, b.tokens + 1);
+          }
+        });
+        res.once('close', () => {
+          settled = true;
         });
       }
       return next();

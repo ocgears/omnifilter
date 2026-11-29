@@ -27,18 +27,24 @@ var userSchema = new mongoose.Schema({
   passwordChangedAt: Date,
   // Tokens issued before this, or in the same second, are rejected too:
   // "Sign out of all devices" (user_routes.js).
-  signedOutAt: Date
+  signedOutAt: Date,
+  // Incremented on password changes and sign-out-everywhere so new tokens
+  // revoke old ones immediately without 1-second timestamp granularity races.
+  tokenVersion: { type: Number, default: 0 }
 });
 
 // Resolves once the password is hashed. Saving also waits for a hash still in
 // progress, so `user.hashPassword(pw); user.save()` works too.
 // rehash: true just upgrades the hash of the same password, so it leaves
-// passwordChangedAt (and so the user's other sessions) alone.
+// passwordChangedAt / tokenVersion (and so the user's other sessions) alone.
 userSchema.methods.hashPassword = function(password, options) {
   const rehash = Boolean(options && options.rehash);
   const pending = bcrypt.hash(password, BCRYPT_COST).then((hash) => {
     this.password = hash;
-    if (!rehash) this.passwordChangedAt = new Date();
+    if (!rehash) {
+      this.passwordChangedAt = new Date();
+      this.tokenVersion = (this.tokenVersion || 0) + 1;
+    }
     return hash;
   });
   this.$locals.pendingHash = pending;
@@ -67,7 +73,7 @@ userSchema.methods.needsRehash = function() {
 };
 
 userSchema.methods.generateToken = function() {
-  return jwt.sign({ id: String(this._id) }, secret,
+  return jwt.sign({ id: String(this._id), v: this.tokenVersion || 0 }, secret,
     { algorithm: 'HS256', expiresIn: TOKEN_LIFETIME });
 };
 

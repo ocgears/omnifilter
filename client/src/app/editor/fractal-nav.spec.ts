@@ -30,6 +30,11 @@ describe('fractal navigation', () => {
     const deepMoved = panFractal(deepZoom, 1, 0);
     expect(Number(deepMoved['pan_x'])).toBeGreaterThan(0);
     expect(Number(deepMoved['pan_x'])).toBeLessThan(Number(moved['pan_x']));
+
+    // Even at maximum zoom on Seahorse Valley (baseZoom 32), panning still moves.
+    const maxZoom = { ...baseParams, preset: 'seahorse', zoom: 14 };
+    const maxMoved = panFractal(maxZoom, 1, 0);
+    expect(Number(maxMoved['pan_x'])).toBeGreaterThan(0);
   });
 
   it('zooms in and out within the allowed range, and resets view', () => {

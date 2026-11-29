@@ -21,10 +21,16 @@
           autocomplete="email"
           autocapitalize="off"
           spellcheck="false"
+          [attr.aria-invalid]="
+            authForm.email().touched() && authForm.email().errors().length ? 'true' : null
+          "
+          [attr.aria-describedby]="
+            authForm.email().touched() && authForm.email().errors().length ? 'email-error' : null
+          "
           [formField]="authForm.email"
         />
         @if (authForm.email().touched() && authForm.email().errors().length) {
-          <p class="field-error">{{ authForm.email().errors()[0].message }}</p>
+          <p id="email-error" class="field-error">{{ authForm.email().errors()[0].message }}</p>
         }
       </div>
 
@@ -34,12 +40,24 @@
           id="password"
           type="password"
           [attr.autocomplete]="signup() ? 'new-password' : 'current-password'"
+          [attr.aria-invalid]="
+            authForm.password().touched() && authForm.password().errors().length ? 'true' : null
+          "
+          [attr.aria-describedby]="
+            authForm.password().touched() && authForm.password().errors().length
+              ? 'password-error'
+              : signup()
+                ? 'password-hint'
+                : null
+          "
           [formField]="authForm.password"
         />
         @if (authForm.password().touched() && authForm.password().errors().length) {
-          <p class="field-error">{{ authForm.password().errors()[0].message }}</p>
+          <p id="password-error" class="field-error">
+            {{ authForm.password().errors()[0].message }}
+          </p>
         } @else if (signup()) {
-          <p class="hint">At least 8 characters.</p>
+          <p id="password-hint" class="hint">At least 8 characters.</p>
         }
       </div>
 
@@ -50,10 +68,22 @@
             id="confirmation"
             type="password"
             autocomplete="new-password"
+            [attr.aria-invalid]="
+              authForm.confirmation().touched() && authForm.confirmation().errors().length
+                ? 'true'
+                : null
+            "
+            [attr.aria-describedby]="
+              authForm.confirmation().touched() && authForm.confirmation().errors().length
+                ? 'confirmation-error'
+                : null
+            "
             [formField]="authForm.confirmation"
           />
           @if (authForm.confirmation().touched() && authForm.confirmation().errors().length) {
-            <p class="field-error">{{ authForm.confirmation().errors()[0].message }}</p>
+            <p id="confirmation-error" class="field-error">
+              {{ authForm.confirmation().errors()[0].message }}
+            </p>
           }
         </div>
       }

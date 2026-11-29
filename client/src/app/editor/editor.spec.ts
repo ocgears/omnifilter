@@ -775,4 +775,22 @@ describe('Editor', () => {
       expect(editor.made()).toBeNull();
     });
   });
+
+  describe('cross-tab auth sync', () => {
+    it('clears account photos and skips draft flush when signed out in another tab', async () => {
+      await create();
+      expect(editor.photos().map((p) => p._id)).toEqual(['p1']);
+      editor.source.set('data:image/png;base64,AA==');
+      editor.setFilter(0, 'sepia');
+      drafts.saveStack.mockClear();
+
+      token.set(null);
+      await fixture.whenStable();
+
+      expect(editor.photos()).toEqual([]);
+      expect(editor.source()).toBeNull();
+      editor.flushDraft();
+      expect(drafts.saveStack).not.toHaveBeenCalled();
+    });
+  });
 });

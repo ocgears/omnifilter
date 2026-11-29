@@ -110,5 +110,8 @@ describe('AuthPage', () => {
     await create(true);
     await type('email', 'nobody');
     expect(el.textContent).toContain("doesn't look like an email address");
+    const emailInput = el.querySelector<HTMLInputElement>('#email')!;
+    expect(emailInput.getAttribute('aria-invalid')).toBe('true');
+    expect(emailInput.getAttribute('aria-describedby')).toBe('email-error');
   });
 });

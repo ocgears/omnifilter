@@ -23,7 +23,9 @@ const system = require('../system');
 
 var worker = null;
 var nextId = 1;
-const pending = new Map();
+// Pending RPCs belong to a specific child process, so an old killed worker's
+// delayed 'exit' event cannot reject calls already sent to its replacement.
+const pendingByChild = new WeakMap();
 var description = null;
 var setting = 'auto';
 
@@ -32,10 +34,12 @@ function available() {
 }
 
 function start() {
+  const pending = new Map();
   const child = fork(path.join(__dirname, 'worker.js'), [], {
     serialization: 'advanced',
     stdio: ['ignore', 'inherit', 'inherit', 'ipc']
   });
+  pendingByChild.set(child, pending);
   child.unref();
   child.on('message', (msg) => {
     const waiting = pending.get(msg.id);
@@ -51,7 +55,7 @@ function start() {
     if (worker === child) worker = null;
     const why = 'The WebGPU process stopped (' + (signal || 'exit code ' + code) + ')';
     if (pending.size) console.log(why + '; it will be started again for the next filter');
-    for (const call of pending.values()) call.reject(new Error(why));
+    for (const item of pending.values()) item.reject(new Error(why));
     pending.clear();
   });
   return child;
@@ -63,11 +67,13 @@ function call(message) {
     // A new process sets the device up again before anything else.
     if (message.type !== 'init') call({ type: 'init', setting: setting }).catch(() => {});
   }
+  const target = worker;
+  const pending = pendingByChild.get(target);
   const id = nextId++;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve: resolve, reject: reject });
-    worker.channel.ref();
-    worker.send(Object.assign({ id: id }, message));
+    target.channel.ref();
+    target.send(Object.assign({ id: id }, message));
   });
 }
 
@@ -103,8 +109,15 @@ async function filter(rgba, width, height, plan) {
 
 // Stops the WebGPU process (it stops by itself when the server does).
 function stop() {
-  if (worker) worker.kill();
+  const target = worker;
   worker = null;
+  if (!target) return;
+  const pending = pendingByChild.get(target);
+  if (pending) {
+    for (const item of pending.values()) item.reject(new Error('The WebGPU process was stopped'));
+    pending.clear();
+  }
+  target.kill();
 }
 
 module.exports = {

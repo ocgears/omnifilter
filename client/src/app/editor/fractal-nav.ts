@@ -1,43 +1,13 @@
 // Interactive navigation helpers for the Fractal explorer filter: move (pan),
 // zoom, reset view, and snap to edge (which recovers a rich fractal boundary
 // when the viewer pans or zooms deep into uniform interior or exterior space).
+import {
+  FRACTAL_PRESETS,
+  type FractalPresetSpec,
+} from '../../../../server/lib/filters/fractal_presets';
 import { ParamValues } from '../models';
 
-export interface FractalPresetSpec {
-  type: 0 | 1 | 2 | 3;
-  centerX: number;
-  centerY: number;
-  baseZoom: number;
-  cRe: number;
-  cIm: number;
-}
-
-export const FRACTAL_PRESETS: Record<string, FractalPresetSpec> = {
-  mandelbrot: { type: 0, centerX: -0.5, centerY: 0.0, baseZoom: 1.0, cRe: -0.7, cIm: 0.27015 },
-  seahorse: {
-    type: 0,
-    centerX: -0.74364,
-    centerY: 0.13183,
-    baseZoom: 32.0,
-    cRe: -0.74364,
-    cIm: 0.13183,
-  },
-  elephant: {
-    type: 0,
-    centerX: 0.28172,
-    centerY: 0.57711,
-    baseZoom: 24.0,
-    cRe: 0.28172,
-    cIm: 0.57711,
-  },
-  julia_spiral: { type: 1, centerX: 0.0, centerY: 0.0, baseZoom: 1.0, cRe: -0.4, cIm: 0.6 },
-  julia_rabbit: { type: 1, centerX: 0.0, centerY: 0.0, baseZoom: 1.0, cRe: -0.123, cIm: 0.745 },
-  julia_dragon: { type: 1, centerX: 0.0, centerY: 0.0, baseZoom: 1.0, cRe: -0.8, cIm: 0.156 },
-  julia_dendrite: { type: 1, centerX: 0.0, centerY: 0.0, baseZoom: 1.0, cRe: 0.0, cIm: 1.0 },
-  julia_siegel: { type: 1, centerX: 0.0, centerY: 0.0, baseZoom: 1.0, cRe: -0.391, cIm: -0.587 },
-  burning_ship: { type: 2, centerX: -0.45, centerY: -0.5, baseZoom: 0.9, cRe: -0.45, cIm: -0.5 },
-  tricorn: { type: 3, centerX: -0.3, centerY: 0.0, baseZoom: 0.95, cRe: -0.3, cIm: 0.0 },
-};
+export { FRACTAL_PRESETS, type FractalPresetSpec };
 
 const PAN_MIN = -2;
 const PAN_MAX = 2;
@@ -45,7 +15,7 @@ const ZOOM_MIN = -1;
 const ZOOM_MAX = 14;
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
-const roundPan = (v: number): number => Number(clamp(v, PAN_MIN, PAN_MAX).toFixed(4));
+const roundPan = (v: number): number => Number(clamp(v, PAN_MIN, PAN_MAX).toFixed(6));
 const roundZoom = (v: number): number => Number(clamp(v, ZOOM_MIN, ZOOM_MAX).toFixed(1));
 
 export function presetFor(params: ParamValues): FractalPresetSpec {
