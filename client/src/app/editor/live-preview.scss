@@ -24,6 +24,15 @@ img {
   object-fit: contain;
 }
 
+// Covers the canvas until its first GPU frame finishes, without taking extra
+// space or flashing blank grey.
+img.cover {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  pointer-events: none;
+}
+
 // Phones keep the photo pinned above the filters, so it's kept short.
 @media (max-width: 859px) {
   .result,
@@ -55,6 +64,7 @@ img {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-height: calc(var(--touch) + 0.25rem);
   padding: 0.25rem 0.5rem 0;
 }
 

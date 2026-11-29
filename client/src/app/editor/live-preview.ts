@@ -40,6 +40,10 @@ export class LivePreview implements OnDestroy {
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
   readonly mode = signal<Mode>('starting');
+  // True once the current photo has been presented onto the canvas; until then
+  // the <img> stays on top so the photo doesn't flash blank while the first
+  // GPU frame renders.
+  readonly drawn = signal(false);
   readonly comparing = signal(false);
   // How long the last update took, in milliseconds.
   readonly renderMs = signal<number | null>(null);
@@ -108,6 +112,7 @@ export class LivePreview implements OnDestroy {
 
   private async load(src: string): Promise<void> {
     const token = ++this.loading;
+    this.drawn.set(false);
     try {
       const engine = this.engine ?? (await this.engines.get());
       if (token !== this.loading || this.destroyed) return;
@@ -130,6 +135,11 @@ export class LivePreview implements OnDestroy {
         photo.fullWidth,
         photo.fullHeight,
       );
+      // Match the photo's aspect ratio before revealing the canvas, so it
+      // never briefly collapses to HTML's 300x150 default size.
+      const canvas = this.canvas().nativeElement;
+      if (canvas.width !== photo.width) canvas.width = photo.width;
+      if (canvas.height !== photo.height) canvas.height = photo.height;
       this.mode.set('live');
       this.schedule();
     } catch (err) {
@@ -160,6 +170,7 @@ export class LivePreview implements OnDestroy {
   private async frame(): Promise<void> {
     const renderer = this.renderer;
     const engine = this.engine;
+    const loadToken = this.loading;
     if (!this.dirty || this.running || !renderer || !engine || this.destroyed) return;
     if (this.paused()) return;
     this.dirty = false;
@@ -175,7 +186,7 @@ export class LivePreview implements OnDestroy {
       const kernels = renderer.kernelsFor(layers);
       if (!engine.hasPipelines(kernels)) {
         await engine.preparePipelines(kernels);
-        if (this.destroyed || renderer !== this.renderer) return;
+        if (this.destroyed || renderer !== this.renderer || loadToken !== this.loading) return;
       }
       let result = renderer.render(layers);
       if ('unsupported' in result) {
@@ -187,10 +198,12 @@ export class LivePreview implements OnDestroy {
       const image = this.comparing() || !('image' in result) ? renderer.original : result.image;
       if (image) engine.present(image, this.canvas().nativeElement);
       await engine.done();
+      if (this.destroyed || renderer !== this.renderer || loadToken !== this.loading) return;
       // Work the GPU refused (out of memory, say) leaves the canvas blank or
       // stale rather than throwing.
       const refused = engine.takeError();
       if (refused) throw new Error(refused.message);
+      if (image) this.drawn.set(true);
       if (!this.comparing()) this.renderMs.set(performance.now() - start);
       this.failed.set(false);
     } catch (err) {

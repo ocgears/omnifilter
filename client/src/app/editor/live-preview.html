@@ -12,9 +12,16 @@
     class="result"
     [hidden]="mode() !== 'live'"
     role="img"
+    [attr.aria-hidden]="mode() === 'live' && !drawn() ? 'true' : null"
     [attr.aria-label]="comparing() ? 'Your photo' : 'Your photo with the filters applied'"
   ></canvas>
-  <img id="preview" [src]="source()" alt="Your photo" [hidden]="mode() === 'live'" />
+  <img
+    id="preview"
+    [src]="source()"
+    alt="Your photo"
+    [class.cover]="mode() === 'live'"
+    [hidden]="mode() === 'live' && drawn()"
+  />
   @if (mode() === 'live') {
     <span class="badge" [class.shown]="comparing()" aria-hidden="true">Original</span>
   }

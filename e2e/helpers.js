@@ -109,14 +109,14 @@ async function expectNoSidewaysScroll(page) {
 // when the element's shape differs from it (on an iPhone-sized screen, say),
 // so this reads just inside the picture's own left edge.
 async function leftEdgeRed(locator) {
+  const png = await locator.screenshot();
   const inset = await locator.evaluate((el) => {
     const box = el.getBoundingClientRect();
     const w = el.width || el.naturalWidth;
     const h = el.height || el.naturalHeight;
-    if (!w || !h || getComputedStyle(el).objectFit !== 'contain') return 0;
+    if (!w || !h || !box.width || !box.height || getComputedStyle(el).objectFit !== 'contain') return 0;
     return Math.max(0, (box.width - Math.min(box.width, box.height * w / h)) / 2 / box.width);
   });
-  const png = await locator.screenshot();
   const image = sharp(png);
   const { width, height } = await image.metadata();
   const left = Math.ceil(inset * width) + 2;
