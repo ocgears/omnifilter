@@ -1272,7 +1272,10 @@ export class Editor {
       }
       this.photos.update((list) => list.filter((p) => p !== photo));
       this.announce('Photo deleted.');
-      refocus(this.injector, [...near, '#transform']);
+      refocus(this.injector, [
+        ...near,
+        this.animationMode() !== 'off' ? '.animate-mode button' : '#transform',
+      ]);
     } catch (err) {
       this.addError(errorMessage(err, 'Could not delete that photo.'));
     }

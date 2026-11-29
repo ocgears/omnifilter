@@ -18,6 +18,7 @@ function colorCanvas(width: number, height: number, rgb: [number, number, number
 
 function mockScratchCanvasContext() {
   const drawCalls: { width: number; height: number; source: ColorCanvas }[] = [];
+  const clearCalls: { width: number; height: number }[] = [];
   const origGetContext = HTMLCanvasElement.prototype.getContext;
   let lastColor: [number, number, number] = [0, 0, 0];
 
@@ -28,6 +29,9 @@ function mockScratchCanvasContext() {
     if (type !== '2d') return null;
     const ctx = {
       imageSmoothingQuality: 'low',
+      clearRect(_x: number, _y: number, w: number, h: number) {
+        clearCalls.push({ width: w, height: h });
+      },
       drawImage(source: ColorCanvas, _dx: number, _dy: number, dw: number, dh: number) {
         drawCalls.push({ width: dw, height: dh, source });
         lastColor = source.__fillColor ?? [0, 0, 0];
@@ -46,7 +50,7 @@ function mockScratchCanvasContext() {
     return ctx as unknown as CanvasRenderingContext2D;
   } as typeof origGetContext);
 
-  return { drawCalls };
+  return { drawCalls, clearCalls };
 }
 
 async function readBlobBytes(blob: Blob): Promise<Uint8Array> {
@@ -315,13 +319,14 @@ describe('GifRecorder', () => {
   });
 
   it('clears buffered frames, resets on dimension changes, and rejects after destroy', async () => {
-    mockScratchCanvasContext();
+    const { clearCalls } = mockScratchCanvasContext();
     const recorder = new GifRecorder({ fps: 10 });
 
     await expect(recorder.encode()).rejects.toThrow(/no frames/i);
 
     recorder.capture(colorCanvas(16, 12, [10, 20, 30]), 0);
     expect(recorder.frameCount).toBe(1);
+    expect(clearCalls).toEqual([{ width: 16, height: 12 }]);
 
     // Switching canvas dimensions mid-recording resets cleanly to the new size.
     recorder.capture(colorCanvas(24, 18, [40, 50, 60]), 100);

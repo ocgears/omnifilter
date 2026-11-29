@@ -195,6 +195,7 @@ export class GifRecorder {
     const ctx = this.ensureScratchContext(width, height);
     if (!ctx) return false;
 
+    ctx.clearRect(0, 0, width, height);
     ctx.drawImage(canvas, 0, 0, width, height);
     const imageData = ctx.getImageData(0, 0, width, height);
     const rgba = new Uint8Array(width * height * 4);

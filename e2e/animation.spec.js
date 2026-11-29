@@ -9,6 +9,7 @@ setUp();
 const card = (page) => page.locator('of-result-card');
 
 async function dragCanvas(page, canvas) {
+  await canvas.scrollIntoViewIfNeeded();
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
   const cx = box.x + box.width * 0.5;
@@ -61,6 +62,10 @@ test('reaction-diffusion responds to touch and exports a valid animated GIF', as
   await expect(canvas).toBeVisible();
   await expect(page.locator('of-animation-view .status')).not.toContainText('Starting');
 
+  // Pause first so the pixel change proves the drag itself seeded the grid,
+  // and starting Record GIF auto-resumes stepping.
+  const pauseBtn = page.locator('of-animation-view').getByRole('button', { name: 'Pause' });
+  if (await pauseBtn.isVisible()) await pauseBtn.click();
   const before = await canvas.screenshot();
   await dragCanvas(page, canvas);
   await expect.poll(async () => !(await canvas.screenshot()).equals(before), { timeout: 10000 }).toBe(true);

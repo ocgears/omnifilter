@@ -101,8 +101,9 @@ h2 {
   color: var(--muted);
 }
 
-// Preset looks: one swipeable row on phones, wrapping on wider screens.
-.chips {
+// Preset looks and animation modes: one swipeable row on phones, wrapping on wider screens.
+.chips,
+.modes {
   display: flex;
   gap: 0.5rem;
   overflow-x: auto;
@@ -112,7 +113,8 @@ h2 {
   -webkit-overflow-scrolling: touch;
 }
 
-.chip {
+.chip,
+.mode {
   flex: none;
   scroll-snap-align: start;
   border-radius: 999px;
@@ -139,7 +141,8 @@ h2 {
   background: var(--surface-2);
 }
 
-.chip[aria-pressed='true'] {
+.chip[aria-pressed='true'],
+.mode[aria-pressed='true'] {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
@@ -423,7 +426,8 @@ summary {
     position: sticky;
     top: calc(var(--header-height) + var(--gap));
   }
-  .chips {
+  .chips,
+  .modes {
     flex-wrap: wrap;
     overflow: visible;
   }

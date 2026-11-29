@@ -142,10 +142,10 @@
     @if (source() && gpuAvailable()) {
       <div class="animate-mode">
         <h2>Animate</h2>
-        <div class="chips" role="group" aria-label="Live animation">
+        <div class="modes" role="group" aria-label="Live animation">
           <button
             type="button"
-            class="chip"
+            class="mode"
             [attr.aria-pressed]="animationMode() === 'off'"
             (click)="setAnimationMode('off')"
           >
@@ -153,7 +153,7 @@
           </button>
           <button
             type="button"
-            class="chip"
+            class="mode"
             [attr.aria-pressed]="animationMode() === 'rd'"
             (click)="setAnimationMode('rd')"
           >
@@ -161,7 +161,7 @@
           </button>
           <button
             type="button"
-            class="chip"
+            class="mode"
             [attr.aria-pressed]="animationMode() === 'ripple'"
             (click)="setAnimationMode('ripple')"
           >

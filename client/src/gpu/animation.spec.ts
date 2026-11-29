@@ -208,4 +208,24 @@ describe('Animator', () => {
     expect(animator.presentCurrent()).toBe(false);
     expect(await animator.readCurrentPixels()).toBeNull();
   });
+
+  it('waits for an in-flight frame to finish before resetting and redrawing', async () => {
+    const { engine, anim, frames, animator } = setup();
+    await animator.start();
+    engine.hold(true);
+    void frames.tick();
+    for (let n = 0; n < 5; n++) await Promise.resolve();
+
+    const resetting = animator.reset();
+    for (let n = 0; n < 5; n++) await Promise.resolve();
+    // Reset must not destroy/re-init GPU state while the previous frame is still running.
+    expect(anim.reset).not.toHaveBeenCalled();
+
+    engine.hold(false);
+    engine.finish();
+    await resetting;
+    expect(anim.reset).toHaveBeenCalledTimes(1);
+    expect(animator.presentCurrent()).toBe(true);
+    animator.destroy();
+  });
 });

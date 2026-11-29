@@ -137,6 +137,7 @@ export class AnimationView implements OnDestroy {
   private photo: EngineImage | null = null;
   private animator: Animator | null = null;
   private recorder: GifRecorderLike | null = null;
+  private encodingRecorder: GifRecorderLike | null = null;
   private pendingCapture: Promise<void> | null = null;
   private startingRecord = false;
   private loading = 0;
@@ -243,23 +244,30 @@ export class AnimationView implements OnDestroy {
     if (this.mode() !== 'live' || this.freezing() || this.encodingGif()) return;
     const canvas = this.canvas().nativeElement;
     if (!canvas.width || !canvas.height) return;
+    const token = this.loading;
+    const label = this.label();
+    const device = this.deviceName;
+    const width = canvas.width;
+    const height = canvas.height;
     this.freezing.set(true);
     this.recordError.set(null);
     try {
       const file = await this.captureFrameBlob(canvas);
-      if (!file || this.destroyed) return;
+      if (!file || this.destroyed || token !== this.loading) return;
       this.frozen.emit({
         file,
-        width: canvas.width,
-        height: canvas.height,
-        label: this.label(),
-        device: this.deviceName,
+        width,
+        height,
+        label,
+        device,
       });
     } catch (err) {
       console.error('Freeze frame:', err);
-      this.recordError.set('Could not capture this frame.');
+      if (!this.destroyed && token === this.loading) {
+        this.recordError.set('Could not capture this frame.');
+      }
     } finally {
-      this.freezing.set(false);
+      if (token === this.loading) this.freezing.set(false);
     }
   }
 
@@ -376,8 +384,10 @@ export class AnimationView implements OnDestroy {
   private async stopRecording(): Promise<void> {
     const recorder = this.recorder;
     if (!this.recording() || !recorder) return;
+    const token = this.loading;
+    const label = this.label();
     if (this.pendingCapture) await this.pendingCapture;
-    if (this.recorder !== recorder) return;
+    if (this.destroyed || token !== this.loading || this.recorder !== recorder) return;
     this.recording.set(false);
     this.recorder = null;
     if (recorder.frameCount === 0) {
@@ -387,6 +397,10 @@ export class AnimationView implements OnDestroy {
         this.animator?.readCurrentPixels
       ) {
         const frame = await this.animator.readCurrentPixels();
+        if (this.destroyed || token !== this.loading) {
+          recorder.destroy();
+          return;
+        }
         if (frame) recorder.captureRgba(frame.rgba, frame.width, frame.height);
       } else {
         this.animator?.presentCurrent?.();
@@ -398,20 +412,26 @@ export class AnimationView implements OnDestroy {
       this.recordError.set('No frames were captured.');
       return;
     }
+    this.encodingRecorder = recorder;
     this.encodingGif.set(true);
     try {
       const encoded = await recorder.encode();
-      if (!this.destroyed) {
-        this.recorded.emit({ ...encoded, label: this.label() });
+      if (!this.destroyed && token === this.loading) {
+        this.recorded.emit({ ...encoded, label });
       }
     } catch (err) {
       console.error('Encode GIF:', err);
-      if (!this.destroyed) this.recordError.set('Could not encode the GIF.');
+      if (!this.destroyed && token === this.loading) {
+        this.recordError.set('Could not encode the GIF.');
+      }
     } finally {
+      if (this.encodingRecorder === recorder) this.encodingRecorder = null;
       recorder.destroy();
-      this.encodingGif.set(false);
-      this.recordedFrames.set(0);
-      this.recordedDurationMs.set(0);
+      if (token === this.loading) {
+        this.encodingGif.set(false);
+        this.recordedFrames.set(0);
+        this.recordedDurationMs.set(0);
+      }
     }
   }
 
@@ -450,6 +470,7 @@ export class AnimationView implements OnDestroy {
   }
 
   private stop(): void {
+    this.freezing.set(false);
     this.recording.set(false);
     this.encodingGif.set(false);
     this.recordedFrames.set(0);
@@ -457,6 +478,8 @@ export class AnimationView implements OnDestroy {
     this.recordError.set(null);
     this.recorder?.destroy();
     this.recorder = null;
+    this.encodingRecorder?.destroy();
+    this.encodingRecorder = null;
     this.pendingCapture = null;
     this.animator?.destroy();
     this.animator = null;
