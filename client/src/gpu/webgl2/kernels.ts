@@ -33,6 +33,10 @@ const STRIDED: Record<string, { stride: string; index: string }> = {
   rd_init: { stride: 'gw', index: 'y * gw + x' },
   rd_seed: { stride: 'gw', index: 'y * gw + x' },
   rd_step: { stride: 'gw', index: 'y * gw + x' },
+  // Wave ripple animation kernels (server/lib/webgpu/kernels/wave.js).
+  wave_init: { stride: 'gw', index: 'y * gw + x' },
+  wave_seed: { stride: 'gw', index: 'y * gw + x' },
+  wave_step: { stride: 'gw', index: 'y * gw + x' },
 };
 
 const OUTPUTS = ['out', 'f32out', 'i32out', 'f4out'];

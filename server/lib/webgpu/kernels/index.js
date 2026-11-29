@@ -8,4 +8,5 @@ module.exports = Object.assign({},
   require('./retro').RETRO,
   require('./adjust').ADJUST,
   require('./generative').GENERATIVE,
-  require('./resize').RESIZE);
+  require('./resize').RESIZE,
+  require('./wave').WAVE);
