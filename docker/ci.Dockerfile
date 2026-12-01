@@ -10,7 +10,7 @@
 # On a machine with an NVIDIA GPU and the NVIDIA Container Toolkit,
 # `docker/test.sh --gpu` also hands the container the GPU, for OpenCL and
 # Vulkan (so WebGPU) on real hardware. See docs/DOCKER.md.
-FROM mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
+FROM mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
 
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
