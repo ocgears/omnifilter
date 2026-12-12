@@ -23,12 +23,12 @@
     "@angular/build": "^22.3.0",
     "@angular/cli": "^22.3.0",
     "@angular/compiler-cli": "^22.3.0",
-    "@vitest/coverage-v8": "^5.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "@webgpu/types": "^0.1.74",
     "jsdom": "^31.0.1",
     "prettier": "^3.10.1",
     "typescript": "~6.0.2",
-    "vitest": "^5.0.3"
+    "vitest": "^5.1.2"
   },
   "description": "The OmniFilter web client (Angular). Build it from the repository root with npm run build.",
   "engines": {
