@@ -68,10 +68,18 @@ function canvasToBlob(canvas: HTMLCanvasElement, type: string): Promise<Blob | n
 
 // How big a touch is, as a fraction of the picture's shorter side.
 const TOUCH_RADIUS = 0.04;
+// How far an arrow key moves the pointer, as a fraction of the picture.
+const KEY_STEP = 0.04;
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
 
 // An animated effect on the photo, run on this device's GPU and steered by
-// touch: drag a finger (or the mouse) across it. It pauses when the tab is
-// hidden, while a full-size photo is being made, and starts paused where the
+// touch: drag a finger (or the mouse) across it, or steer a pointer with the
+// arrow keys and stir with Space. It pauses when the tab is hidden, while a full-size photo is being made, and starts paused where the
 // system asks for reduced motion.
 @Component({
   selector: 'of-animation-view',
@@ -290,6 +298,8 @@ export class AnimationView implements OnDestroy {
   }
 
   toggleRecord(): void {
+    // The button stays enabled meanwhile, to keep the focus.
+    if (this.freezing() || this.encodingGif()) return;
     if (this.recording()) {
       void this.stopRecording();
     } else {
@@ -455,6 +465,7 @@ export class AnimationView implements OnDestroy {
   pointerDown(event: PointerEvent): void {
     if (this.mode() !== 'live') return;
     (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+    this.stopSteering();
     this.stirring = true;
     this.pointerMove(event);
   }
@@ -467,6 +478,56 @@ export class AnimationView implements OnDestroy {
 
   pointerUp(): void {
     this.stirring = false;
+  }
+
+  // The same with the keyboard: the arrow keys move a pointer over the
+  // picture, and Space (or Enter) stirs there, or along the way while held.
+  readonly steering = signal(false);
+  // Where the pointer is, as percentages of the canvas's box.
+  readonly pointer = signal({ left: 50, top: 50 });
+  private keyAt = { x: 0.5, y: 0.5 };
+  private keyHeld = false;
+
+  keyDown(event: KeyboardEvent): void {
+    if (this.mode() !== 'live' || event.ctrlKey || event.metaKey || event.altKey) return;
+    const arrow = ARROWS[event.key];
+    const press = event.key === ' ' || event.key === 'Enter';
+    if (!arrow && !press) return;
+    event.preventDefault();
+    this.steering.set(true);
+    if (arrow) {
+      const within = (v: number) => Math.min(1, Math.max(0, v));
+      this.keyAt = {
+        x: within(this.keyAt.x + arrow[0] * KEY_STEP),
+        y: within(this.keyAt.y + arrow[1] * KEY_STEP),
+      };
+      this.placePointer();
+    }
+    if (press) this.keyHeld = true;
+    if (this.keyHeld) this.animator?.touch({ ...this.keyAt, radius: TOUCH_RADIUS });
+  }
+
+  keyUp(event: KeyboardEvent): void {
+    if (event.key === ' ' || event.key === 'Enter') this.keyHeld = false;
+  }
+
+  stopSteering(): void {
+    this.keyHeld = false;
+    this.steering.set(false);
+  }
+
+  // The picture is letterboxed in the canvas's box, as in toTouch.
+  private placePointer(): void {
+    const canvas = this.canvas().nativeElement;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height || !canvas.width || !canvas.height) return;
+    const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+    const across = (canvas.width * scale) / rect.width;
+    const down = (canvas.height * scale) / rect.height;
+    this.pointer.set({
+      left: 100 * ((1 - across) / 2 + this.keyAt.x * across),
+      top: 100 * ((1 - down) / 2 + this.keyAt.y * down),
+    });
   }
 
   private stop(): void {

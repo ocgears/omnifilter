@@ -26,6 +26,23 @@ describe('LivePreview', () => {
     expect(el.querySelector('.compare')).toBeNull();
   });
 
+  it('compares while Space or Enter is held', async () => {
+    const fixture = TestBed.createComponent(LivePreview);
+    fixture.componentRef.setInput('source', 'data:image/png;base64,AA==');
+    fixture.componentRef.setInput('layers', []);
+    await settle(fixture);
+    const preview = fixture.componentInstance;
+    preview.mode.set('live');
+    await fixture.whenStable();
+    const button: HTMLElement = fixture.nativeElement.querySelector('.compare');
+    for (const key of [' ', 'Enter']) {
+      button.dispatchEvent(new KeyboardEvent('keydown', { key }));
+      expect(preview.comparing()).toBe(true);
+      button.dispatchEvent(new KeyboardEvent('keyup', { key }));
+      expect(preview.comparing()).toBe(false);
+    }
+  });
+
   it('says so, and lets go of its cached images, while a full-size photo is made', async () => {
     const fixture = TestBed.createComponent(LivePreview);
     fixture.componentRef.setInput('source', 'data:image/png;base64,AA==');

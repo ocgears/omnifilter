@@ -42,7 +42,7 @@
               <button
                 type="button"
                 (click)="save(photo)"
-                [disabled]="fetching() === photo._id"
+                [attr.aria-disabled]="fetching() === photo._id || null"
                 [title]="
                   photo.width
                     ? 'Save the photo, ' + photo.width + '×' + photo.height
@@ -52,7 +52,11 @@
                 Save
               </button>
               @if (canShare) {
-                <button type="button" (click)="share(photo)" [disabled]="fetching() === photo._id">
+                <button
+                  type="button"
+                  (click)="share(photo)"
+                  [attr.aria-disabled]="fetching() === photo._id || null"
+                >
                   Share
                 </button>
               }
@@ -70,7 +74,7 @@
                   type="button"
                   class="get-link"
                   (click)="getLink(photo)"
-                  [disabled]="linking() === photo._id"
+                  [attr.aria-disabled]="linking() === photo._id || null"
                   title="Make a link anyone can open to see this photo"
                 >
                   Get link
@@ -91,7 +95,7 @@
                   type="button"
                   class="unshare"
                   (click)="stopSharing(photo)"
-                  [disabled]="linking() === photo._id"
+                  [attr.aria-disabled]="linking() === photo._id || null"
                 >
                   Stop sharing
                 </button>
@@ -106,7 +110,7 @@
     </ul>
     @if ((total() ?? 0) > photos().length) {
       <div class="more">
-        <button type="button" (click)="more.emit()" [disabled]="loadingMore()">
+        <button type="button" (click)="more.emit()" [attr.aria-disabled]="loadingMore() || null">
           {{
             loadingMore()
               ? 'Loading…'

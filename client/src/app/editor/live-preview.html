@@ -37,6 +37,8 @@
       (pointercancel)="stopCompare()"
       (keydown.space)="paused() || comparing.set(true); $event.preventDefault()"
       (keyup.space)="stopCompare()"
+      (keydown.enter)="paused() || comparing.set(true); $event.preventDefault()"
+      (keyup.enter)="stopCompare()"
       (blur)="stopCompare()"
       [attr.aria-pressed]="comparing()"
       [disabled]="paused()"

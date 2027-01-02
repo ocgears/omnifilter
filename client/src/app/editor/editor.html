@@ -54,14 +54,18 @@
     [class.dragging]="dragging()"
     [class.has-photo]="!!source() || cameraOn()"
   >
-    <input
-      type="file"
-      id="file"
-      name="file"
-      accept="image/*"
-      class="visually-hidden"
-      (change)="onFilePicked($event)"
-    />
+    <!-- Put just before whichever label stands for it, so Tab reaches it where
+    that label is, and not at all while the camera is open. -->
+    <ng-template #fileInput>
+      <input
+        type="file"
+        id="file"
+        name="file"
+        accept="image/*"
+        class="visually-hidden"
+        (change)="onFilePicked($event)"
+      />
+    </ng-template>
     <!-- The camera, preview, result card and gallery, with the GPU code they
     use, load in chunks of their own when they're first wanted, so the page
     opens sooner. -->
@@ -106,6 +110,7 @@
         }
         <figcaption>
           <span class="file-name">{{ sourceName() }}</span>
+          <ng-container [ngTemplateOutlet]="fileInput" />
           <label for="file" class="button">Change</label>
           @if (camera) {
             <button type="button" id="camera" (click)="cameraOn.set(true)">Camera</button>
@@ -114,6 +119,7 @@
         </figcaption>
       </figure>
     } @else {
+      <ng-container [ngTemplateOutlet]="fileInput" />
       <label for="file" class="dropzone">
         <svg viewBox="0 0 24 24" aria-hidden="true" width="40" height="40">
           <path
@@ -172,7 +178,7 @@
           <div class="layer">
             <p class="description">
               Gray-Scott chemical patterns stepped live on your GPU. Drag across the photo to seed
-              growth.
+              growth, or focus it and use the arrow keys and Space.
             </p>
             <div class="params">
               <label class="param">
@@ -199,7 +205,8 @@
           </div>
         } @else if (animationMode() === 'ripple') {
           <p class="description">
-            Tap or drag across the photo to drop ripples that refract the image live on your GPU.
+            Tap or drag across the photo to drop ripples that refract the image live on your GPU, or
+            focus it and use the arrow keys and Space.
           </p>
         }
       </div>
@@ -291,7 +298,7 @@
               />
             </svg>
           </button>
-          <details class="history" #historyMenu>
+          <details class="history" #historyMenu (focusout)="closeHistoryOnLeave($event)">
             <summary>History</summary>
             <ol class="steps">
               @for (step of history.steps(); track $index; let i = $index) {

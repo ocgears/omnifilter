@@ -11,6 +11,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { Alerts } from '../alerts/alerts';
 import { AuthService, errorMessage as serverMessage } from '../auth.service';
@@ -120,6 +121,7 @@ export type RdColourOption = 'photo' | 'ink';
     ImageDataCanvas,
     LiveCamera,
     LivePreview,
+    NgTemplateOutlet,
     ResultCard,
     RouterLink,
   ],
@@ -479,8 +481,14 @@ export class Editor {
     try {
       const page = await this.api.all(PHOTOS_PAGE, last);
       const shown = new Set(this.photos().map((p) => p._id));
-      this.photos.update((list) => [...list, ...page.photos.filter((p) => !shown.has(p._id))]);
+      const fresh = page.photos.filter((p) => !shown.has(p._id));
+      this.photos.update((list) => [...list, ...fresh]);
       this.unloaded.set(Math.max(0, page.total - this.photos().filter((p) => !isLocal(p)).length));
+      // After the last page the button goes: on to the first photo it brought.
+      refocus(this.injector, [
+        ...fresh.slice(0, 1).map((p) => '[id="photo-' + p._id + '"] .actions button'),
+        '#transform',
+      ]);
     } catch (err) {
       this.addError(errorMessage(err, 'Could not load more of your photos.'));
     } finally {
@@ -672,6 +680,13 @@ export class Editor {
     if (menu?.open && !menu.contains(event.target as Node)) menu.open = false;
   }
 
+  // So does tabbing on past it, which would leave it over what has the focus.
+  closeHistoryOnLeave(event: FocusEvent): void {
+    const menu = this.historyMenu()?.nativeElement;
+    const next = event.relatedTarget as Node | null;
+    if (menu?.open && next && !menu.contains(next)) menu.open = false;
+  }
+
   // Ctrl+Z (Cmd+Z on a Mac) undoes; with Shift, or Ctrl+Y, redoes. Left to the
   // browser in text boxes, which have their own undo.
   onKeydown(event: KeyboardEvent): void {
@@ -795,6 +810,8 @@ export class Editor {
       this.addError('Could not load the sample photo.');
     } finally {
       this.loadingSample.set(false);
+      // The button is disabled while it loads, which loses the focus.
+      refocus(this.injector, ['figure.preview', '#sample']);
     }
   }
 
@@ -1153,6 +1170,8 @@ export class Editor {
       } else if (err.message !== 'Cancelled.') {
         this.addError(err.noGpu ? NO_DEVICE_GPU : err.message);
       }
+      // Cancel has gone, and the focus with it if it was there.
+      refocus(this.injector, ['#transform']);
     } finally {
       this.transforming.set(false);
     }

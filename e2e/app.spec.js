@@ -68,6 +68,16 @@ test('works with the keyboard, keeping the focus in place', async ({ page }) => 
 
   await press(page.locator('#sample'));
   await expect(page.locator('figure.preview')).toBeFocused();
+  // Tab goes down the photo's controls in the order they're seen.
+  if (await hasGpu(page)) await expect(page.locator('.compare')).toBeEnabled();
+  const stops = [];
+  for (let i = 0; i < 6 && stops.at(-1) !== 'Remove'; i++) {
+    await page.keyboard.press('Tab');
+    stops.push(await page.evaluate(() => document.activeElement.id || document.activeElement.textContent.trim()));
+  }
+  const seen = (await hasGpu(page)) ? ['Hold to compare', 'file'] : ['file'];
+  if (await page.locator('#camera').count()) seen.push('camera');
+  expect(stops).toEqual([...seen, 'Remove']);
   await press(page.locator('figcaption').getByRole('button', { name: 'Remove' }));
   await expect(page.locator('#file')).toBeFocused();
   await choosePhoto(page);

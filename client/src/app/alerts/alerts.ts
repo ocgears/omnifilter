@@ -1,4 +1,5 @@
-import { Component, input, output } from '@angular/core';
+import { Component, Injector, inject, input, output } from '@angular/core';
+import { refocus } from '../focus';
 
 // A dismissable list of errors or notices.
 @Component({
@@ -15,7 +16,7 @@ import { Component, input, output } from '@angular/core';
               <button
                 type="button"
                 class="icon-button"
-                (click)="dismiss.emit($index)"
+                (click)="close($index)"
                 aria-label="Dismiss"
               >
                 &times;
@@ -60,7 +61,15 @@ import { Component, input, output } from '@angular/core';
   `,
 })
 export class Alerts {
+  private readonly injector = inject(Injector);
+
   readonly items = input.required<readonly string[]>();
   readonly kind = input<'error' | 'info'>('error');
   readonly dismiss = output<number>();
+
+  // The focus goes on to another one, or back to the page's main part.
+  close(index: number): void {
+    this.dismiss.emit(index);
+    refocus(this.injector, ['of-alerts button', 'main']);
+  }
 }

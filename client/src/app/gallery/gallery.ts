@@ -121,7 +121,10 @@ export class Gallery {
     }
   }
 
+  // Buttons at work stay enabled, to keep the focus, and do nothing if
+  // pressed again.
   async save(photo: Photo): Promise<void> {
+    if (this.fetching() === photo._id) return;
     this.shareError.set(null);
     const file = await this.file(photo);
     if (!file) return;
@@ -135,6 +138,7 @@ export class Gallery {
   }
 
   async share(photo: Photo): Promise<void> {
+    if (this.fetching() === photo._id) return;
     this.shareError.set(null);
     // Safari shares only straight from a tap, so a photo that has to be
     // fetched first is shared on the next one.
@@ -176,6 +180,7 @@ export class Gallery {
   // Makes the photo's public link, and copies it where the browser lets the
   // page (some only straight from a tap, which this isn't by then).
   async getLink(photo: Photo): Promise<void> {
+    if (this.linking() === photo._id) return;
     this.linking.set(photo._id);
     this.linkStatus.set(null);
     try {
@@ -206,6 +211,7 @@ export class Gallery {
   }
 
   async stopSharing(photo: Photo): Promise<void> {
+    if (this.linking() === photo._id) return;
     this.linking.set(photo._id);
     try {
       await this.api.unshare(photo);

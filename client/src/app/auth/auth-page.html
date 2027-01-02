@@ -88,7 +88,12 @@
         </div>
       }
 
-      <button type="submit" class="primary wide" [disabled]="authForm().invalid() || busy()">
+      <button
+        type="submit"
+        class="primary wide"
+        [disabled]="authForm().invalid()"
+        [attr.aria-disabled]="busy() || null"
+      >
         {{ signup() ? 'Create account' : 'Sign in' }}
       </button>
     </form>

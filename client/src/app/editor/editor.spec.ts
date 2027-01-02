@@ -360,7 +360,36 @@ describe('Editor', () => {
     expect(editor.errors()).toEqual(["That isn't an image file."]);
   });
 
+  it('puts the file input just before the label that stands for it', async () => {
+    await create();
+    const input = () => el.querySelectorAll('#file');
+    expect(input().length).toBe(1);
+    expect(input()[0].nextElementSibling?.className).toBe('dropzone');
+    editor.source.set('data:image/png;base64,BB==');
+    await fixture.whenStable();
+    expect(input().length).toBe(1);
+    expect(input()[0].nextElementSibling?.textContent).toBe('Change');
+    // With the camera open there's no label to show where the focus is.
+    editor.cameraOn.set(true);
+    await fixture.whenStable();
+    expect(input().length).toBe(0);
+  });
+
   describe('undo and history', () => {
+    it('closes the history list when the focus moves on past it', async () => {
+      await create();
+      const menu = el.querySelector<HTMLDetailsElement>('details.history')!;
+      const leave = (to: Element | null) =>
+        menu.dispatchEvent(new FocusEvent('focusout', { relatedTarget: to }));
+      menu.open = true;
+      leave(menu.querySelector('.steps button'));
+      expect(menu.open).toBe(true);
+      leave(null);
+      expect(menu.open).toBe(true);
+      leave(el.querySelector('#filter-0'));
+      expect(menu.open).toBe(false);
+    });
+
     const labels = () => editor.history.steps().map((s) => s.label);
     const press = (key: string, extra: KeyboardEventInit = {}) =>
       document.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, ...extra }));
