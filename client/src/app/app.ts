@@ -77,6 +77,7 @@ export class App {
   }
 
   async signOutEverywhere(): Promise<void> {
+    if (this.signingOutEverywhere()) return;
     this.signingOutEverywhere.set(true);
     this.everywhereError.set(null);
     try {

@@ -34,12 +34,13 @@
 }
 
 .dropzone:hover,
-.stage:focus-within .dropzone {
+.stage:has(#file:focus-visible) .dropzone {
   background: var(--surface-2);
   color: var(--text);
 }
 
-.stage:focus-within:has(.dropzone) {
+// Only for the file input: the buttons under the drop zone show their own.
+.stage:has(#file:focus-visible):has(.dropzone) {
   outline: 3px solid var(--focus);
   outline-offset: -3px;
 }
@@ -107,8 +108,10 @@ h2 {
   display: flex;
   gap: 0.5rem;
   overflow-x: auto;
-  padding-bottom: 0.25rem;
-  margin-bottom: 0.5rem;
+  // Room for the focus outline, which scrolling boxes cut off at their edge.
+  padding: 6px;
+  margin: -6px -6px 6px;
+  scroll-padding-inline: 6px;
   scroll-snap-type: x proximity;
   -webkit-overflow-scrolling: touch;
 }
@@ -359,6 +362,11 @@ summary {
   white-space: normal;
 }
 
+// Inside, as the list scrolls and would cut it off.
+.steps button:focus-visible {
+  outline-offset: -3px;
+}
+
 .steps button:hover {
   background: var(--surface-2);
 }
@@ -391,6 +399,28 @@ summary {
 .banner p {
   flex: 1 1 18rem;
   margin: 0;
+}
+
+.banner h1 {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.points {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 0.375rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9375rem;
+}
+
+@media (min-width: 860px) {
+  .points {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 .banner.waiting {

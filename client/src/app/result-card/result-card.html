@@ -28,7 +28,12 @@
       <button type="button" (click)="share()">Share</button>
     }
     @if (!isGif()) {
-      <button type="button" (click)="keep.emit()" [disabled]="!canKeep() || keeping()">
+      <button
+        type="button"
+        (click)="keep.emit()"
+        [disabled]="!canKeep()"
+        [attr.aria-disabled]="keeping() || null"
+      >
         {{ keepText() }}
       </button>
     }

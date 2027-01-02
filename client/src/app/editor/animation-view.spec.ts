@@ -76,6 +76,49 @@ describe('AnimationView', () => {
     ]);
   });
 
+  it('is steered with the arrow keys, and stirred with Space', async () => {
+    const fixture = create();
+    await settle(fixture);
+    const view = fixture.componentInstance;
+    const animator = fakeAnimator(view);
+    fixture.detectChanges();
+    const canvas: HTMLCanvasElement = fixture.nativeElement.querySelector('canvas');
+    expect(canvas.tabIndex).toBe(0);
+    canvas.width = 200;
+    canvas.height = 100;
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 400 }) as DOMRect;
+    const key = (type: string, key: string, extra: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent(type, { key, cancelable: true, ...extra });
+      canvas.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    // Moving alone doesn't stir; the page doesn't scroll either.
+    expect(key('keydown', 'ArrowRight')).toBe(true);
+    expect(key('keydown', 'ArrowDown')).toBe(true);
+    expect(animator.touches).toEqual([]);
+    expect(view.pointer().left).toBeCloseTo(54);
+    expect(view.pointer().top).toBeCloseTo(52); // 4% of the letterboxed half
+
+    expect(key('keydown', ' ')).toBe(true);
+    key('keydown', 'ArrowLeft');
+    key('keyup', ' ');
+    key('keydown', 'ArrowLeft');
+    expect(animator.touches.map((t) => [t.x.toFixed(2), t.y.toFixed(2)])).toEqual([
+      ['0.54', '0.54'],
+      ['0.50', '0.54'],
+    ]);
+
+    // It stops at the edge, and leaves Tab and shortcuts to the browser.
+    for (let i = 0; i < 40; i++) key('keydown', 'ArrowUp');
+    key('keydown', 'Enter');
+    expect(animator.touches.at(-1)!.y).toBe(0);
+    expect(key('keydown', 'Tab')).toBe(false);
+    expect(key('keydown', 'ArrowLeft', { altKey: true })).toBe(false);
+    canvas.dispatchEvent(new FocusEvent('blur'));
+    expect(view.steering()).toBe(false);
+  });
+
   it('plays and pauses, and pauses while a full-size photo is made', async () => {
     const fixture = create();
     await settle(fixture);

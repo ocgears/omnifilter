@@ -35,7 +35,7 @@
           type="button"
           class="danger"
           (click)="signOutEverywhere()"
-          [disabled]="signingOutEverywhere()"
+          [attr.aria-disabled]="signingOutEverywhere() || null"
         >
           Sign out everywhere
         </button>

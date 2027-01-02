@@ -360,7 +360,36 @@ describe('Editor', () => {
     expect(editor.errors()).toEqual(["That isn't an image file."]);
   });
 
+  it('puts the file input just before the label that stands for it', async () => {
+    await create();
+    const input = () => el.querySelectorAll('#file');
+    expect(input().length).toBe(1);
+    expect(input()[0].nextElementSibling?.className).toBe('dropzone');
+    editor.source.set('data:image/png;base64,BB==');
+    await fixture.whenStable();
+    expect(input().length).toBe(1);
+    expect(input()[0].nextElementSibling?.textContent).toBe('Change');
+    // With the camera open there's no label to show where the focus is.
+    editor.cameraOn.set(true);
+    await fixture.whenStable();
+    expect(input().length).toBe(0);
+  });
+
   describe('undo and history', () => {
+    it('closes the history list when the focus moves on past it', async () => {
+      await create();
+      const menu = el.querySelector<HTMLDetailsElement>('details.history')!;
+      const leave = (to: Element | null) =>
+        menu.dispatchEvent(new FocusEvent('focusout', { relatedTarget: to }));
+      menu.open = true;
+      leave(menu.querySelector('.steps button'));
+      expect(menu.open).toBe(true);
+      leave(null);
+      expect(menu.open).toBe(true);
+      leave(el.querySelector('#filter-0'));
+      expect(menu.open).toBe(false);
+    });
+
     const labels = () => editor.history.steps().map((s) => s.label);
     const press = (key: string, extra: KeyboardEventInit = {}) =>
       document.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, ...extra }));
@@ -552,6 +581,22 @@ describe('Editor', () => {
         'trying OmniFilter as a guest',
       );
       expect(el.querySelector('.banner.guest a[href$="/signup"]')).not.toBeNull();
+    });
+
+    it('says what it does until there is a photo, and where the photo goes', async () => {
+      await create();
+      const banner = () => el.querySelector('.banner.guest')!.textContent!;
+      expect(el.querySelectorAll('h1').length).toBe(1);
+      expect(banner()).toContain('keeps no copy');
+      expect(banner()).not.toContain("isn't uploaded");
+      // Only true where the filtering is done here.
+      editor.settings.set({ ...editor.settings()!, guests: 'device' });
+      await fixture.whenStable();
+      expect(banner()).toContain("isn't uploaded");
+      editor.source.set('data:image/png;base64,BB==');
+      await fixture.whenStable();
+      expect(el.querySelector('.points')).toBeNull();
+      expect(banner()).toContain('trying OmniFilter as a guest');
     });
 
     it('filters on the server without saving, and keeps the result here', async () => {

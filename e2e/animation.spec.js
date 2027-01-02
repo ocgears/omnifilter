@@ -52,6 +52,33 @@ test('water ripple responds to touch and freezes into a non-reproducible kept ph
   await expect(photos(page).first().getByRole('button', { name: 'Use settings' })).toHaveCount(0);
 });
 
+test('an animation is stirred with the keyboard alone', async ({ page }) => {
+  await page.goto('/');
+  await choosePhoto(page, 240, 160);
+  test.skip(!(await hasGpu(page)), 'this browser has no WebGPU or WebGL2');
+  const mode = page.locator('.animate-mode').getByRole('button', { name: 'Reaction-diffusion' });
+  await mode.focus();
+  await page.keyboard.press('Enter');
+  const view = page.locator('of-animation-view');
+  const canvas = view.locator('canvas.result');
+  await expect(canvas).toBeVisible();
+  const pause = view.getByRole('button', { name: 'Pause' });
+  if (await pause.isVisible()) await pause.press('Enter');
+  await canvas.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(view.locator('.pointer')).toBeVisible();
+  const before = await canvas.screenshot();
+  // There and back, so the pointer drawn over the picture ends where it was.
+  await page.keyboard.down('Space');
+  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowLeft']) await page.keyboard.press(key);
+  await page.keyboard.up('Space');
+  await expect(canvas).toBeFocused();
+  await expect.poll(async () => !(await canvas.screenshot()).equals(before), { timeout: 10000 }).toBe(true);
+  await expectAccessible(page, 'while stirring with the keyboard');
+  await page.keyboard.press('Tab');
+  await expect(view.getByRole('button', { name: 'Play' })).toBeFocused();
+});
+
 test('reaction-diffusion responds to touch and exports a valid animated GIF', async ({ page }) => {
   await page.goto('/');
   await choosePhoto(page, 240, 160);

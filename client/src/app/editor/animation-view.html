@@ -12,9 +12,27 @@
     #canvas
     class="result"
     [hidden]="mode() !== 'live'"
-    role="img"
+    role="application"
+    tabindex="0"
     [attr.aria-label]="label()"
+    aria-describedby="stir-keys"
+    (keydown)="keyDown($event)"
+    (keyup)="keyUp($event)"
+    (blur)="stopSteering()"
   ></canvas>
+  <p id="stir-keys" class="visually-hidden">
+    Arrow keys move the pointer, Space stirs the picture there, and both together stir along the
+    way.
+  </p>
+  @if (mode() === 'live') {
+    <span
+      class="pointer"
+      [class.shown]="steering()"
+      [style.left.%]="pointer().left"
+      [style.top.%]="pointer().top"
+      aria-hidden="true"
+    ></span>
+  }
   @if (mode() !== 'live') {
     <img [src]="source()" alt="Your photo" />
   }
@@ -39,7 +57,7 @@
         type="button"
         class="freeze primary"
         (click)="freeze()"
-        [disabled]="freezing() || encodingGif()"
+        [attr.aria-disabled]="freezing() || encodingGif() || null"
       >
         {{ freezing() ? 'Capturing…' : 'Keep this frame' }}
       </button>
@@ -48,7 +66,8 @@
         class="record"
         (click)="toggleRecord()"
         [attr.aria-pressed]="recording()"
-        [disabled]="paused() || freezing() || encodingGif()"
+        [disabled]="paused()"
+        [attr.aria-disabled]="freezing() || encodingGif() || null"
       >
         @if (encodingGif()) {
           Encoding GIF…
