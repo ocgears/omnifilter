@@ -583,6 +583,22 @@ describe('Editor', () => {
       expect(el.querySelector('.banner.guest a[href$="/signup"]')).not.toBeNull();
     });
 
+    it('says what it does until there is a photo, and where the photo goes', async () => {
+      await create();
+      const banner = () => el.querySelector('.banner.guest')!.textContent!;
+      expect(el.querySelectorAll('h1').length).toBe(1);
+      expect(banner()).toContain('keeps no copy');
+      expect(banner()).not.toContain("isn't uploaded");
+      // Only true where the filtering is done here.
+      editor.settings.set({ ...editor.settings()!, guests: 'device' });
+      await fixture.whenStable();
+      expect(banner()).toContain("isn't uploaded");
+      editor.source.set('data:image/png;base64,BB==');
+      await fixture.whenStable();
+      expect(el.querySelector('.points')).toBeNull();
+      expect(banner()).toContain('trying OmniFilter as a guest');
+    });
+
     it('filters on the server without saving, and keeps the result here', async () => {
       await create();
       api.preview.mockResolvedValue({ content: 'data:image/jpeg;base64,EE==', tOption: 'invert' });

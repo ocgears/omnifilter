@@ -1,7 +1,7 @@
 {
   "name": "OmniFilter",
   "short_name": "OmniFilter",
-  "description": "Photo filters and preset looks, previewed live on your own device's GPU.",
+  "description": "Over 50 photo filters and preset looks, live on your own device's GPU. Stack them, blend them, or set a photo moving and save it as a GIF.",
   "id": "/",
   "start_url": "/#/home",
   "scope": "/",
